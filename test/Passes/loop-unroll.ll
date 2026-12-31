@@ -349,3 +349,77 @@ loop:
 exit:
   ret i64 %j
 }
+
+; Only the add and the store count of 8 iterations with 24 ops: the others are casts,
+; or equal in all iterations.
+; CHECK-LABEL: @free_copies
+; CHECK-COUNT-8: store volatile
+; CHECK-NOT:     br i1
+; CHECK-LABEL: @equal_copies
+; CHECK-COUNT-8: store volatile
+; CHECK-NOT:     br i1
+define void @free_copies(ptr %p, i16 %t0) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %0 ], [ %j, %loop ]
+  %a0 = load volatile i16, ptr %p
+  %b0 = sext i16 %a0 to i17  %d0 = zext i17 %b0 to i64
+  %b1 = sext i16 %a0 to i18  %d1 = zext i18 %b1 to i64
+  %b2 = sext i16 %a0 to i19  %d2 = zext i19 %b2 to i64
+  %b3 = sext i16 %a0 to i20  %d3 = zext i20 %b3 to i64
+  %b4 = sext i16 %a0 to i21  %d4 = zext i21 %b4 to i64
+  %b5 = sext i16 %a0 to i22  %d5 = zext i22 %b5 to i64
+  %b6 = sext i16 %a0 to i23  %d6 = zext i23 %b6 to i64
+  %b7 = sext i16 %a0 to i24  %d7 = zext i24 %b7 to i64
+  %b8 = sext i16 %a0 to i25  %d8 = zext i25 %b8 to i64
+  %b9 = sext i16 %a0 to i26  %d9 = zext i26 %b9 to i64
+  %a10 = zext i16 %a0 to i64
+  %s = add i64 %a10, %i
+  store volatile i64 %s, ptr %p
+  %j = add i64 %i, 1
+  %c = icmp eq i64 %j, 8
+  br i1 %c, label %exit, label %loop
+exit:
+  ret void
+}
+define void @equal_copies(ptr %p, i64 %x0) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %0 ], [ %j, %loop ]
+  %x1 = mul i64 %x0, %x0  %x2 = xor i64 %x1, %x0
+  %x3 = mul i64 %x2, %x0  %x4 = xor i64 %x3, %x0
+  %x5 = mul i64 %x4, %x0  %x6 = xor i64 %x5, %x0
+  %x7 = mul i64 %x6, %x0  %x8 = xor i64 %x7, %x0
+  %x9 = mul i64 %x8, %x0  %x10 = xor i64 %x9, %x0
+  %x11 = mul i64 %x10, %x0  %x12 = xor i64 %x11, %x0
+  %x13 = mul i64 %x12, %x0  %x14 = xor i64 %x13, %x0
+  %x15 = mul i64 %x14, %x0  %x16 = xor i64 %x15, %x0
+  %x17 = mul i64 %x16, %x0  %x18 = xor i64 %x17, %x0
+  %x19 = mul i64 %x18, %x0  %x20 = xor i64 %x19, %x0
+  %s = add i64 %x20, %i
+  store volatile i64 %s, ptr %p
+  %j = add i64 %i, 1
+  %c = icmp eq i64 %j, 8
+  br i1 %c, label %exit, label %loop
+exit:
+  ret void
+}
+
+; Equal stores are not merged: 160 would be left.
+; CHECK-LABEL: @equal_stores
+; CHECK-COUNT-20: store volatile
+; CHECK-NOT:     store volatile
+define void @equal_stores(ptr %p) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %0 ], [ %j, %loop ]
+  store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p
+  store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p
+  store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p
+  store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p store volatile i8 0, ptr %p
+  %j = add i64 %i, 1
+  %c = icmp eq i64 %j, 8
+  br i1 %c, label %exit, label %loop
+exit:
+  ret void
+}

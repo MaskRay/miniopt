@@ -56,6 +56,9 @@ bool LoopUnroll::collect(const Func &f, uint32_t loop) {
       for (BlockId s : f.succs(dt.rpo[i]))
         has_test = has_test || (!li.contains(loop, s) && mayFold(f, f.operand(t, 0), loop, budget));
     for (OpId op : f.ops(dt.rpo[i])) {
+      is_invariant[op] = isArithmetic(f[op].opc) && std::ranges::all_of(f.operands(op), [&](OpId v) {
+                           return !li.contains(loop, f, v) || is_invariant[v];
+                         });
       if ((f[op].opc == Opcode::Call && m.calls[f[op].extra].no_duplicate) || ++size > max_copied)
         return false;
     }
@@ -168,7 +171,10 @@ void LoopUnroll::copyOp(Func &f, OpId op, BlockId to) {
       return;
     }
   }
-  // Addressing modes take constant offsets.
+  // GVN merges equal copies. Casts are mostly free, and addressing modes take
+  // constant offsets.
+  if (isCast(def.opc) || is_invariant[op])
+    return;
   if (isCall(def.opc))
     size += 1 + def.numOperands();
   else if (def.opc != Opcode::Br && (def.opc != Opcode::GEP || f[operands[1]].opc != Opcode::ConstInt))
@@ -362,6 +368,7 @@ bool LoopUnroll::run(Func &f) {
   for (bool is_first = true;; is_first = false) {
     copies.assign(temp, f.numOps(), OpId::None);
     is_recorded.assign(temp, f.numOps(), false);
+    is_invariant.assign(temp, f.numOps(), false);
     copy_of.assign(temp, dt.rpo.size(), BlockId::None);
     taken.assign(temp, dt.rpo.size(), ~0u);
     has_unrolled.assign(temp, li.loops.size(), false);

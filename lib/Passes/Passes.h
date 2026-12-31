@@ -711,7 +711,8 @@ public:
 // Full unrolling: replaces a loop by copies of its iterations if their number
 // is known and what is left of them is small.
 class LoopUnroll : Pass {
-  // Limits of the ops that stay (LLVM's), and of all that are copied.
+  // Limits of the ops that stay (LLVM's), as copyOp() counts them, and of all that
+  // are copied.
   static constexpr uint32_t max_size = 150, max_copied = 300;
   struct LiveOut {
     OpId value;
@@ -751,6 +752,8 @@ class LoopUnroll : Pass {
   Vec<OpId> def_values;
   // Whether def_values has the value.
   Vec<bool, OpId> is_recorded;
+  // Of the ops of the current loop: whether each iteration computes the same.
+  Vec<bool, OpId> is_invariant;
 
   OpId getCopy(OpId v) const { return uint32_t(v) < copies.size() && copies[v] != OpId::None ? copies[v] : v; }
   bool mayFold(const Func &f, OpId v, uint32_t loop, unsigned &budget) const;
