@@ -27,8 +27,11 @@ bool LoadSpeculation::canLoad(const Func &f, OpId ptr, OpId load, unsigned &budg
     const Op &def = f[op];
     if (def.opc == Opcode::Call && m.calls[def.extra].may_free)
       return false;
-    if ((def.opc == Opcode::Load || def.opc == Opcode::Store) && pointerOf(f, op) == ptr &&
-        m.types[accessedType(f, op)].size >= size) {
+    if ((def.opc != Opcode::Load && def.opc != Opcode::Store) || pointerOf(f, op) != ptr)
+      continue;
+    // An i48 has a size of 8 but accesses 6 bytes.
+    const TypeId accessed = accessedType(f, op);
+    if (accessed == f[load].type || (m.types[accessed].bits + 7) / 8 >= size) {
       alignments.push(temp, def.flags & AlignMask);
       return true;
     }

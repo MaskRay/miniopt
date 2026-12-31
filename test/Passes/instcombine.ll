@@ -1167,6 +1167,17 @@ define void @load_of_select_stays(ptr %0, ptr dereferenceable(4) %1, ptr %2, i1 
   ret void
 }
 
+; An i48 has a size of 8, but only 6 bytes were read before.
+; CHECK-LABEL: @load_of_select_wide(
+; CHECK:       [[P:%.*]] = select i1 %1, ptr %0, ptr @g
+; CHECK-NEXT:  load i64, ptr [[P]]
+define i64 @load_of_select_wide(ptr %0, i1 %1) {
+  %a = load volatile i48, ptr %0
+  %p = select i1 %1, ptr %0, ptr @g
+  %v = load i64, ptr %p
+  ret i64 %v
+}
+
 ; Each select would need twice as many loads as the one before.
 ; CHECK-LABEL: @load_of_many_selects(
 ; CHECK-NOT:   select i1 {{.*}}, i32
