@@ -83,6 +83,56 @@ RegisterPromotion::Kind RegisterPromotion::canPromote(const Func &f, uint32_t lo
   return Kind::None;
 }
 
+// The variables that the store writes are in the slot while the loop runs, and
+// in the memory before and after it. Fills debug_records with their parts, as
+// they are after the loop.
+void RegisterPromotion::moveVariables(Func &f, uint32_t loop, OpId store, OpId slot) {
+  const MemoryRef ref = aa.getRef(store);
+  const bool is_known = ref.anchor == ref.object;
+  f.forEachRecordOf(ref.object, [&](uint32_t i) {
+    DebugRecord &r = f.record(i);
+    DebugRecord part = r;
+    const bool is_pointer = r.is_address && r.is_indirect;
+    part.is_indirect = is_pointer;
+    if (r.is_erased || !(r.is_address || r.is_indirect) ||
+        (is_known && !part.limitTo(ref.offset, ref.offset + ref.size)))
+      return;
+    if (is_pointer) {
+      r.is_erased = true;
+      return;
+    }
+    if (r.is_address) {
+      r.is_address = false;
+      r.is_indirect = r.is_home = true;
+    }
+    // If the fragment may be elsewhere at the loop, it is not known from there on.
+    part.value = r.is_home ? r.value : OpId::None;
+    part.is_address = false;
+    part.is_indirect = part.is_home = r.is_home;
+    if (std::ranges::none_of(debug_records, [&](const DebugRecord &x) { return x.isSameFragment(part); }))
+      debug_records.push(temp, part);
+    if (i >= record_blocks.size() || !li.contains(loop, record_blocks[i]))
+      return;
+    // In the loop, only the other parts of the variable are in the memory.
+    if (is_known && r.is_home && part.isSameFragment(r)) {
+      r.is_erased = true;
+      return;
+    }
+    part.value = OpId::None;
+    part.is_indirect = part.is_home = false;
+    f.insertRecord(part, i);
+  });
+  BlockId b = li.getPreheader(loop, f);
+  for (DebugRecord r : debug_records) {
+    const bool is_in_slot = is_known && r.is_home;
+    r.value = is_in_slot ? slot : OpId::None;
+    r.is_address = is_in_slot;
+    r.is_indirect = r.is_home = false;
+    r.offset = is_in_slot ? r.offset - ref.offset : 0;
+    f.addRecord(r, f.prev(f.last(b)), b);
+  }
+}
+
 // Lets the members use a slot, which mem2reg replaces by values. If only loads
 // are promoted, the stores write to both.
 void RegisterPromotion::promote(Func &f, uint32_t loop, OpId store, Kind kind) {
@@ -100,12 +150,20 @@ void RegisterPromotion::promote(Func &f, uint32_t loop, OpId store, Kind kind) {
     OpId value = f.create(Opcode::Load, type, align, {&from, 1}, from == ptr ? tag : 0);
     f.insertBefore(before, value);
     OpId operands[] = {value, to};
-    f.insertBefore(before, f.create(Opcode::Store, f.void_type, align, operands, to == ptr ? tag : 0));
+    OpId copied = f.create(Opcode::Store, f.void_type, align, operands, to == ptr ? tag : 0);
+    f.insertBefore(before, copied);
+    return copied;
   };
+  debug_records.clear();
+  if (kind == Kind::All && f.hasRecords())
+    moveVariables(f, loop, store, slot);
   copy(f.last(li.getPreheader(loop, f)), ptr, slot);
   if (kind == Kind::All)
-    for (BlockId e : exits)
-      copy(firstNonPhi(f, e), slot, ptr);
+    for (BlockId e : exits) {
+      OpId copied = copy(firstNonPhi(f, e), slot, ptr);
+      for (const DebugRecord &r : debug_records)
+        f.addRecord(r, copied, e);
+    }
   for (uint32_t i : members) {
     OpId op = accesses[i].op;
     bool is_store = f[op].opc == Opcode::Store;
@@ -175,6 +233,8 @@ bool RegisterPromotion::run(Func &f) {
     changed |= insertPreheaders(f, dt, li);
     aa.init(f);
     is_done.assign(temp, li.loops.size(), false);
+    if (f.hasRecords())
+      f.findRecordBlocks(temp, record_blocks);
     for (uint32_t loop = 0; loop != li.loops.size(); ++loop) {
       if (has_store[loop] && !is_done[loop] && visit(f, loop))
         again = is_done[loop] = true;

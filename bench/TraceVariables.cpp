@@ -145,9 +145,10 @@ class Tracer {
   IRBuilder<> irb;
   Type *i64, *i1;
   FunctionCallee trace;
-  // Where the program keeps the value of a part, and whether it is known.
+  // Where the program keeps the value of a part, the address to read it from,
+  // which is that of `value` or in the variable, and whether that is known.
   struct Shadow {
-    AllocaInst *value, *is_known;
+    AllocaInst *value, *address, *is_known;
   };
   struct Variable {
     SmallVector<Part> parts;
@@ -177,8 +178,11 @@ void Tracer::addValue(const DbgVariableRecord &r, Instruction *at, Variable &v) 
   irb.SetInsertPoint(at);
   Expression e = parse(r);
   auto fragment = fragmentOf(r);
-  Value *value = nullptr;
+  Value *value = nullptr, *address = nullptr;
   unsigned bits = 0;
+  if (e.is_known && e.is_indirect && r.getValue()->getType()->isPointerTy() &&
+      (!isa<Instruction>(r.getValue()) || dt.dominates(cast<Instruction>(r.getValue()), at)))
+    address = irb.CreatePtrAdd(r.getValue(), irb.getInt64(e.offset));
   if (e.is_known && !e.is_indirect) {
     value = r.getValue();
     bits = m.getDataLayout().getTypeSizeInBits(value->getType());
@@ -192,10 +196,13 @@ void Tracer::addValue(const DbgVariableRecord &r, Instruction *at, Variable &v) 
     if (p.begin + p.size <= fragment.OffsetInBits || p.begin >= fragment.OffsetInBits + fragment.SizeInBits)
       continue;
     uint64_t skipped = p.begin - fragment.OffsetInBits;
-    bool is_known = value && p.begin >= fragment.OffsetInBits &&
-                    p.begin + p.size <= fragment.OffsetInBits + fragment.SizeInBits && skipped < bits;
-    irb.CreateStore(irb.getInt1(is_known), shadow.is_known);
+    bool is_known = (address || (value && skipped < bits)) && p.begin >= fragment.OffsetInBits &&
+                    p.begin + p.size <= fragment.OffsetInBits + fragment.SizeInBits;
+    irb.CreateStore(is_known && address ? irb.CreateIsNotNull(r.getValue()) : irb.getInt1(is_known), shadow.is_known);
     if (!is_known)
+      continue;
+    irb.CreateStore(address ? irb.CreatePtrAdd(address, irb.getInt64(skipped / 8)) : shadow.value, shadow.address);
+    if (address)
       continue;
     Value *x = irb.CreateAdd(value, ConstantInt::get(value->getType(), e.offset, false, true));
     x = irb.CreateZExtOrTrunc(irb.CreateLShr(x, skipped), i64);
@@ -239,7 +246,8 @@ void Tracer::run() {
   for (auto &[key, v] : variables) {
     collectParts(key.first->getType(), 0, v.parts);
     for (unsigned i = 0; i != v.parts.size(); ++i) {
-      v.shadows.push_back({irb.CreateAlloca(i64), irb.CreateAlloca(i1)});
+      v.shadows.push_back({irb.CreateAlloca(i64), irb.CreateAlloca(irb.getPtrTy()), irb.CreateAlloca(i1)});
+      irb.CreateStore(v.shadows.back().value, v.shadows.back().address);
       irb.CreateStore(irb.getFalse(), v.shadows.back().is_known);
     }
   }
@@ -275,9 +283,9 @@ void Tracer::run() {
         for (DbgVariableRecord *r : v.addresses)
           if (!x)
             x = loadPart(*r, sync, p);
-        Value *is_known = irb.CreateLoad(i1, shadow.is_known), *value = irb.CreateLoad(i64, shadow.value);
-        if (p.size != 64)
-          value = irb.CreateAnd(value, (uint64_t(1) << p.size) - 1);
+        Value *is_known = irb.CreateLoad(i1, shadow.is_known);
+        Value *address = irb.CreateSelect(is_known, irb.CreateLoad(irb.getPtrTy(), shadow.address), shadow.value);
+        Value *value = irb.CreateZExt(irb.CreateAlignedLoad(irb.getIntNTy(p.size), address, Align(1)), i64);
         value = irb.CreateSelect(is_known, value, x ? x : irb.getInt64(0));
         is_known = x ? irb.getTrue() : is_known;
         irb.CreateCall(trace, {irb.CreateSelect(is_known, text, Constant::getNullValue(irb.getPtrTy())), value,

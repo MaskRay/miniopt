@@ -310,21 +310,12 @@ OpId SROA::offsetPointer(Func &f, OpId before, OpId ptr, uint64_t offset) {
 // The variables in bytes [begin, end) of the slot are at `value`, or are it.
 void SROA::addRecords(Func &f, uint32_t begin, uint32_t end, OpId value, bool is_address, OpId after, BlockId b) {
   for (DebugRecord r : debug_records) {
-    uint64_t from = r.offset, to = from + (r.is_indirect ? 8 : r.fragment_size ? (r.fragment_size + 7) / 8 : end);
-    if (begin >= to || end <= from)
+    // Those that are in the slot from a place on have new records there.
+    if ((is_address && !r.is_address) || !r.limitTo(begin, end))
       continue;
-    // The part of the variable that is in these bytes.
-    uint64_t part_begin = std::max<uint64_t>(begin, from), part_end = std::min<uint64_t>(end, to);
-    if (r.is_indirect && part_end - part_begin != 8)
-      continue;
-    r.offset = is_address ? part_begin - begin : 0;
-    r.value = is_address || part_begin == begin ? value : OpId::None;
+    r.value = is_address || r.offset == begin ? value : OpId::None;
+    r.offset = is_address ? r.offset - begin : 0;
     r.is_address = is_address;
-    if (!r.is_indirect) {
-      uint32_t skipped = (part_begin - from) * 8, size = (part_end - part_begin) * 8;
-      r.fragment_size = r.fragment_size ? std::min(size, r.fragment_size - skipped) : size;
-      r.fragment_begin += skipped;
-    }
     f.addRecord(r, after, b);
   }
 }
@@ -473,8 +464,22 @@ bool SROA::split(Func &f, uint32_t a, std::span<const Slice> s) {
     f.insertBefore(old, p.new_alloca);
   }
   debug_records.clear();
-  if (f.hasRecords())
+  if (f.hasRecords()) {
+    f.forEachRecordOf(old, [&](uint32_t i) {
+      const DebugRecord r = f.record(i);
+      for (const Partition &p : partitions)
+        if (DebugRecord part = r; !r.is_erased && r.is_home && p.is_read) {
+          part.is_indirect = false;
+          if (!part.limitTo(p.begin, p.end))
+            continue;
+          part.is_indirect = true;
+          part.value = p.new_alloca;
+          part.offset -= p.begin;
+          f.insertRecord(part, i);
+        }
+    });
     f.takeAddressRecords(old, debug_records);
+  }
   for (const Partition &p : partitions)
     if (p.is_read)
       addRecords(f, p.begin, p.end, p.new_alloca, true, old, f[old].block);

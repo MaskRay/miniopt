@@ -485,11 +485,16 @@ class RegisterPromotion : Pass {
   Vec<bool> has_store, is_done;
   // The alignment of the accesses that promote() creates.
   unsigned align = 0;
+  // The variables in the memory that a loop keeps in a slot.
+  Vec<DebugRecord> debug_records;
+  // By debug record. The later ones are in no loop that is still to visit.
+  Vec<BlockId> record_blocks;
 
   enum class Kind : uint8_t { None, Loads, All };
   bool isAlwaysRun(const Func &f, uint32_t loop, uint32_t n) const;
   Kind canPromote(const Func &f, uint32_t loop, uint32_t at, bool may_stop);
   void promote(Func &f, uint32_t loop, OpId store, Kind kind);
+  void moveVariables(Func &f, uint32_t loop, OpId store, OpId slot);
   bool visit(Func &f, uint32_t loop);
 
 public:

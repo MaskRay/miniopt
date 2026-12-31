@@ -773,16 +773,15 @@ void BitcodeExporter::addRecord(const DebugRecord &r, BlockId at) {
   }
   if (v != OpId::None) {
     // LLVM takes a last DW_OP_deref of a value for "is in memory".
-    uint64_t offset = r.is_address ? r.offset : r.offset + r.pointee_offset;
-    if (int64_t(offset) > 0)
-      f.append({DwPlusUconst, offset});
-    else if (offset)
-      f.append({DwConstu, -offset, DwMinus});
+    if (int64_t(r.offset) > 0)
+      f.append({DwPlusUconst, r.offset});
+    else if (r.offset)
+      f.append({DwConstu, -r.offset, DwMinus});
     if (r.is_indirect)
       f.push(DwDeref);
-    else if (offset && !r.is_address)
+    else if (r.offset && !r.is_address)
       f.push(DwStackValue);
-    if (r.is_address && r.pointee_offset)
+    if (r.pointee_offset)
       f.append({DwPlusUconst, r.pointee_offset});
   }
   if (r.fragment_begin || (r.fragment_size && r.fragment_size != b.variableSize(variable)))
