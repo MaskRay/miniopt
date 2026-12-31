@@ -1473,6 +1473,8 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   is_removed.assign(globals.size(), false);
   for (uint32_t i = 0; i != cores.size(); ++i)
     is_removed[bodies[i].global] = is_dead[i];
+  for (uint32_t i = 0; i != globals.size(); ++i)
+    is_removed[i] = is_removed[i] || info.symbols[i].is_dead;
   // Their numbers begin with 1. Those that are not used have 0.
   OwnedVec<uint32_t> new_comdats;
   new_comdats.assign(comdats.size() + 1, 0);
@@ -1502,7 +1504,7 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   for (const Item &i : items) {
     bool is_global =
         !i.is_block && (i.id == GlobalVar || i.id == ModuleCode::Function || i.id == Alias || i.id == IFunc);
-    // A constant for each function that was removed keeps the numbers of what
+    // A constant for each global value that was removed keeps the numbers of what
     // follows. Metadata may name it, and expects a pointer.
     bool is_next_removed = is_global && is_removed[next_global];
     if (is_next_removed && !is_after_removed) {
@@ -1570,8 +1572,8 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   if (symtab_offset_end)
     out.patch(symtab_offset_end - 32, symtab_offset);
   // Two halves for each value.
-  for (uint32_t i = 0; i != cores.size(); ++i)
-    for (uint64_t n = 2 * uint64_t(bodies[i].global), half = n; is_dead[i] && half != n + 2; ++half)
+  for (uint32_t i = 0; i != globals.size(); ++i)
+    for (uint64_t n = 2 * uint64_t(i), half = n; is_removed[i] && half != n + 2; ++half)
       if (half < guids.size())
         out.patch(guid_list_end - 32 * (guids.size() - half), 0);
   out.enter(StrtabBlock, 3);

@@ -199,6 +199,8 @@ struct SymbolInfo {
   // An internal variable that only the functions in ModuleInfo::functions use,
   // and only to access it.
   bool is_uncaptured;
+  // An uncaptured variable that no live function reads. Nothing writes to it either.
+  bool is_dead = false;
   // Log2 of the alignment.
   uint8_t align;
   // Number of bytes that can be loaded.

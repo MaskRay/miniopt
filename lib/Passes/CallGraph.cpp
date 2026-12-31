@@ -139,9 +139,11 @@ void CallGraph::removeUnreadStores(std::span<Func> funcs, const Vec<bool> &is_de
     if (!is_dead[i])
       for (uint32_t symbol : references[i].read)
         is_read[symbol] = true;
+  for (uint32_t i = 0; i != m.symbols.size(); ++i)
+    m.symbols[i].is_dead = m.symbols[i].is_uncaptured && !is_read[i];
   for (uint32_t i = 0; i != funcs.size(); ++i) {
-    const Vec<uint32_t> &written = references[i].written;
-    if (is_dead[i] || std::ranges::all_of(written, [&](uint32_t symbol) { return is_read[symbol]; }))
+    if (is_dead[i] ||
+        std::ranges::none_of(references[i].written, [&](uint32_t symbol) { return m.symbols[symbol].is_dead; }))
       continue;
     Func &f = funcs[i];
     for (uint32_t b = 0; b != f.numBlocks(); ++b)
@@ -152,7 +154,7 @@ void CallGraph::removeUnreadStores(std::span<Func> funcs, const Vec<bool> &is_de
         OpId v = f.operand(store, n);
         while (f[v].opc == Opcode::GEP)
           v = f.operand(v, 0);
-        if (f[v].opc == Opcode::ConstSymbol && m.symbols[f[v].extra].is_uncaptured && !is_read[f[v].extra])
+        if (f[v].opc == Opcode::ConstSymbol && m.symbols[f[v].extra].is_dead)
           f.erase(store);
       }
     f.removeDead(m);

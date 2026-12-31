@@ -529,7 +529,7 @@ struct InlineSummary {
 
 // The direct calls between the functions of a module, before any pass.
 class CallGraph {
-  const ModuleInfo &m;
+  ModuleInfo &m;
   std::span<const Func> funcs;
   // What one function refers to, some of it several times.
   struct References {
@@ -563,7 +563,7 @@ public:
   void recordReferences(const Func &f);
   // Sets the elements of the functions that nothing refers to.
   void findDead(OwnedVec<bool> &is_dead) const;
-  // Erases the stores to uncaptured variables that no live function reads.
+  // Finds the dead variables and erases the stores to them.
   // `funcs`: those of the constructor.
   void removeUnreadStores(std::span<Func> funcs, const Vec<bool> &is_dead) const;
 };
