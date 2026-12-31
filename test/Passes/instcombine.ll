@@ -1016,3 +1016,49 @@ define void @objects(ptr %0, i64 %1) {
   store volatile i1 %c12, ptr %0
   ret void
 }
+
+; A slot does not overlap what an argument points to at the entry. Two arguments may be equal.
+; CHECK-LABEL: define void @references(
+; CHECK:         [[A8:%.*]] = getelementptr i8, ptr [[A:%.*]], i64 8
+; CHECK-NEXT:    store volatile i1 false, ptr %2
+; CHECK-NEXT:    store volatile i1 true, ptr %2
+; CHECK-NEXT:    [[C3:%.*]] = icmp eq ptr [[A8]], %0
+; CHECK-NEXT:    store volatile i1 [[C3]], ptr %2
+; CHECK-NEXT:    [[C4:%.*]] = icmp eq ptr %0, %1
+; CHECK-NEXT:    store volatile i1 [[C4]], ptr %2
+; CHECK-NEXT:    [[C5:%.*]] = icmp eq ptr %2, null
+; CHECK-NEXT:    store volatile i1 [[C5]], ptr %2
+; CHECK-NEXT:    ret void
+define void @references(ptr dereferenceable(8) %0, ptr dereferenceable(8) %1, ptr %2) {
+  %a = alloca i64
+  call void @usep(ptr %a)
+  %a8 = getelementptr i8, ptr %a, i64 8
+  %c1 = icmp eq ptr %a, %0
+  store volatile i1 %c1, ptr %2
+  %c2 = icmp ne ptr %0, null
+  store volatile i1 %c2, ptr %2
+  %c3 = icmp eq ptr %a8, %0
+  store volatile i1 %c3, ptr %2
+  %c4 = icmp eq ptr %0, %1
+  store volatile i1 %c4, ptr %2
+  %c5 = icmp eq ptr %2, null
+  store volatile i1 %c5, ptr %2
+  ret void
+}
+
+; Null may be the address of an object in some functions, and in other address spaces.
+; CHECK-LABEL: define i1 @reference_to_null(
+; CHECK-NEXT:    [[C:%.*]] = icmp eq ptr %0, null
+; CHECK-NEXT:    ret i1 [[C]]
+define i1 @reference_to_null(ptr dereferenceable(8) %0) null_pointer_is_valid {
+  %c = icmp eq ptr %0, null
+  ret i1 %c
+}
+
+; CHECK-LABEL: define i1 @other_space(
+; CHECK-NEXT:    [[C:%.*]] = icmp eq ptr addrspace(257) %0, null
+; CHECK-NEXT:    ret i1 [[C]]
+define i1 @other_space(ptr addrspace(257) dereferenceable(8) %0) {
+  %c = icmp eq ptr addrspace(257) %0, null
+  ret i1 %c
+}

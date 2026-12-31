@@ -262,11 +262,14 @@ uint64_t Simplifier::takeOffset(OpId &ptr) {
   return offset;
 }
 
-// The size of a slot or a variable, or 0 if it is not known.
+// The size of a slot, a variable or what an argument points to, or 0 if it is
+// not known.
 uint64_t Simplifier::objectSize(OpId v) const {
   const Op &def = f[v];
   if (def.opc == Opcode::Alloca)
     return def.numOperands() ? 0 : m.types[TypeId(def.extra)].size;
+  if (def.opc == Opcode::Arg)
+    return f.dereferenceable(v);
   return def.opc == Opcode::ConstSymbol ? m.symbols[def.extra].size : 0;
 }
 
@@ -287,7 +290,7 @@ OpId Simplifier::simplifyICmp(OpId op) {
     if (f[x].opc == Opcode::ConstNull)
       std::swap(x, y);
     if (f[y].opc == Opcode::ConstNull &&
-        (f[x].opc == Opcode::Alloca ||
+        (f[x].opc == Opcode::Alloca || (f[x].opc == Opcode::Arg && f.dereferenceable(x) && !f.is_null_valid) ||
          (f[x].opc == Opcode::ConstSymbol && !f.symbolOffset(x) && m.symbols[f[x].extra].is_non_null)))
       return getInt(t, p == Pred::NE);
     // X + C1 == X + C2.
