@@ -338,6 +338,46 @@ f:
   ret i32 %w
 }
 
+; %p and %q only jump to %m, and get its branch. %x and %y have one already.
+; CHECK-LABEL: @copied
+; CHECK:         [[P:%.*]] = icmp slt i32 %1, %2
+; CHECK-NEXT:    br i1 [[P]], label %[[T:.*]], label %[[F:.*]], !prof
+; CHECK:         call void @use(i32 2)
+; CHECK-NEXT:    br i1 %3, label %[[T]], label %[[F]], !prof
+; CHECK:         [[C:%.*]] = phi i1 [ %4, %{{.*}} ], [ %3, %{{.*}} ]{{$}}
+; CHECK-NEXT:    [[V:%.*]] = phi i32
+; CHECK-NEXT:    br i1 [[C]], label %[[T]], label %[[F]], !prof
+; CHECK:       [[T]]:
+; CHECK-NEXT:    [[W:%.*]] = phi i32 [ [[V]], %{{.*}} ], [ {{[12]}}0, %{{.*}} ], [ {{[12]}}0, %{{.*}} ]
+; CHECK-NEXT:    call void @use(i32 [[W]])
+define void @copied(i32 %0, i32 %1, i32 %2, i1 %3, i1 %4) {
+  switch i32 %0, label %x [ i32 1, label %p
+                            i32 2, label %q
+                            i32 3, label %y ]
+p:
+  %c1 = icmp slt i32 %1, %2
+  br label %m
+q:
+  call void @use(i32 2)
+  br label %m
+x:
+  call void @use(i32 3)
+  br i1 %3, label %m, label %f
+y:
+  call void @use(i32 4)
+  br i1 %4, label %m, label %f
+m:
+  %c = phi i1 [ %c1, %p ], [ %3, %q ], [ %4, %x ], [ %3, %y ]
+  %v = phi i32 [ 10, %p ], [ 20, %q ], [ 30, %x ], [ 40, %y ]
+  br i1 %c, label %t, label %f, !prof !11
+t:
+  call void @use(i32 %v)
+  ret void
+f:
+  call void @use(i32 0)
+  ret void
+}
+
 ; %u, further down, reads a phi of %m.
 ; CHECK-LABEL: @read_later
 ; CHECK:         phi i1 [ true, {{.*}} ], [ %1, {{.*}} ]
@@ -382,7 +422,7 @@ e:
 
 ; %p reaches %t twice, with different values.
 ; CHECK-LABEL: @twice
-; CHECK:         phi i1 [ true, {{.*}} ], [ %1, {{.*}} ]
+; CHECK:         select i1 %2, i32 6, i32 5
 define i32 @twice(i1 %0, i1 %1, i1 %2) {
   br i1 %0, label %p, label %x
 p:
@@ -660,3 +700,4 @@ e:
   %r = phi i32 [ 4, %a ], [ 5, %b ], [ 9, %d ]
   ret i32 %r
 }
+!11 = !{!"branch_weights", i32 1, i32 9}

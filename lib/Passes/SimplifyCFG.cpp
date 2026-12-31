@@ -197,16 +197,19 @@ bool SimplifyCFG::phisStayLocal(const Func &f, BlockId b) const {
 }
 
 // `b` only branches on one of its phis. Lets the predecessors for which that
-// is a constant go to the successor that it selects.
-bool SimplifyCFG::skipDecidedBranch(Func &f, BlockId b) {
+// is a constant go to the successor that it selects, and those that only jump to
+// `b` branch themselves.
+bool SimplifyCFG::skipBranchOnPhi(Func &f, BlockId b) {
   OpId t = f.last(b), cond = f[t].opc == Opcode::CondBr && isEmpty(f, b) ? f.operand(t, 0) : OpId::None;
   // A second way into a loop would make it irreducible.
-  if (cond == OpId::None || !f.isPhiOf(cond, b) || is_header[b])
-    return false;
-  if (std::ranges::none_of(f.operands(cond), [&](OpId v) { return f[v].opc == Opcode::ConstInt; }) ||
-      !phisStayLocal(f, b))
+  if (cond == OpId::None || !f.isPhiOf(cond, b) || is_header[b] || !phisStayLocal(f, b))
     return false;
 
+  auto read_through_phis = [&](BlockId s) {
+    if (hasOnlyPred(f, s, b))
+      for (OpId op : f.phis(b))
+        readThroughPhi(f, op, s, [&](UseRef u) { return blockOfUse(f, u) == s; });
+  };
   bool changed = false;
   for (uint32_t i = f.numPreds(b); i--;) {
     OpId value = f.operand(cond, i);
@@ -216,9 +219,7 @@ bool SimplifyCFG::skipDecidedBranch(Func &f, BlockId b) {
     BlockId p = f.preds(b)[i], s = f.succs(b)[way];
     if (s == b)
       continue;
-    if (hasOnlyPred(f, s, b))
-      for (OpId op : f.phis(b))
-        readThroughPhi(f, op, s, [&](UseRef u) { return blockOfUse(f, u) == s; });
+    read_through_phis(s);
     auto value_from_p = [&](OpId v) { return f.valueFrom(v, b, i); };
     uint32_t of_b = f.predIndex(b, way);
     // A block cannot reach s twice with different values.
@@ -231,6 +232,23 @@ bool SimplifyCFG::skipDecidedBranch(Func &f, BlockId b) {
       continue;
 
     f.addPred(s, f.predEdge(b, i), of_b, value_from_p);
+    f.removePred(b, i);
+    changed = true;
+  }
+  // The last predecessor needs no copy: `b` can be merged into it.
+  for (uint32_t i = f.numPreds(b); i-- && f.numPreds(b) > 1;) {
+    const BlockId p = f.preds(b)[i], succs[] = {f.succs(b)[0], f.succs(b)[1]};
+    if (f[f.last(p)].opc != Opcode::Br)
+      continue;
+    const OpId value = f.operand(cond, i), copy = f.create(Opcode::CondBr, f[t].type, 0, {&value, 1});
+    f.attachments[copy] = f.attachments[t];
+    f.erase(f.last(p));
+    f.append(p, copy);
+    f.setSuccs(p, succs);
+    for (uint32_t j = 0; j != 2; ++j) {
+      read_through_phis(succs[j]);
+      f.addPred(succs[j], {p, j}, f.predIndex(b, j), [&](OpId v) { return f.valueFrom(v, b, i); });
+    }
     f.removePred(b, i);
     changed = true;
   }
@@ -431,7 +449,7 @@ bool SimplifyCFG::run(Func &f) {
       changed |= simplifyPhis(f, b);
       for (bool again = true; again; changed |= again)
         again = foldTerminator(f, b) || foldToSelect(f, b) || mergeSuccessor(f, b);
-      changed |= skipEmptyBlock(f, b) || skipDecidedBranch(f, b);
+      changed |= skipEmptyBlock(f, b) || skipBranchOnPhi(f, b);
     }
   }
   if (any) {

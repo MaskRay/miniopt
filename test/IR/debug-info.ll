@@ -147,6 +147,9 @@ define void @salvage(i32 %x, i64 %y, ptr %p) !dbg !33 {
 ; CFG-NEXT:     #dbg_value(i32 %0, ![[V]], !DIExpression(),
 ; CFG-NEXT:     #dbg_label(
 ; CFG-NEXT:     call void @use(i32 2)
+; The record before a branch on a phi moves to the last predecessor.
+; CFG:          call void @use(i32 3)
+; CFG-NEXT:     #dbg_value(i32 3, ![[V]], !DIExpression(),
 define void @merge(i32 %x) !dbg !42 {
   call void @use(i32 1)
     #dbg_value(i32 1, !44, !DIExpression(), !43)
@@ -155,6 +158,20 @@ next:
     #dbg_value(i32 %x, !44, !DIExpression(), !43)
     #dbg_label(!45, !43)
   call void @use(i32 2)
+  %c = icmp eq i32 %x, 1
+  br i1 %c, label %compare, label %join
+compare:
+  %d = call i1 @cond()
+  call void @use(i32 3)
+  br label %join
+join:
+  %p = phi i1 [ false, %next ], [ %d, %compare ]
+    #dbg_value(i32 3, !44, !DIExpression(), !43)
+  br i1 %p, label %then, label %exit
+then:
+  call void @use(i32 4)
+  br label %exit
+exit:
   ret void
 }
 
@@ -342,6 +359,7 @@ define i32 @no_location(i32 %a) {
 
 @g = global i32 0
 declare void @use(i32)
+declare i1 @cond()
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 
 !llvm.dbg.cu = !{!0}

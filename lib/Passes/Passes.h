@@ -195,7 +195,7 @@ class SimplifyCFG : Pass {
   bool mergeSuccessor(Func &f, BlockId b);
   bool skipEmptyBlock(Func &f, BlockId b);
   bool phisStayLocal(const Func &f, BlockId b) const;
-  bool skipDecidedBranch(Func &f, BlockId b);
+  bool skipBranchOnPhi(Func &f, BlockId b);
   bool canSpeculate(Func &f, BlockId b, BlockId pred, BlockId succ, unsigned &budget, OpId &store);
   bool foldToSelect(Func &f, BlockId b);
   bool sinkStore(Func &f, BlockId b);
