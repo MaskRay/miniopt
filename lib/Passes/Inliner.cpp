@@ -357,6 +357,15 @@ uint32_t Inliner::copyLoc(Func &f, const Func &g, uint32_t loc) {
   return last_loc.copy;
 }
 
+uint32_t Inliner::copyInstance(Func &f, const Func &g, uint32_t instance) {
+  uint32_t &copy = instance_copies[instance];
+  if (copy == none) {
+    const VariableInstance &i = g.instance(instance);
+    copy = f.addInstance({i.variable, copyLoc(f, g, i.loc)});
+  }
+  return copy;
+}
+
 // Sets live_preds to the indices of the predecessors that go to `b`.
 void Inliner::findLivePreds(const Func &g, BlockId b) {
   live_preds.clear();
@@ -460,8 +469,10 @@ void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const Inlin
   resumes.clear();
   call_loc = f.attachments[call].loc;
   last_loc = {0, 0};
-  if (call_loc)
+  if (call_loc) {
     call_copies.assign(temp, g.inlined_calls.size() + 1, none);
+    instance_copies.assign(temp, g.numInstances(), none);
+  }
   for (uint32_t i = 0; i != g.num_args; ++i) {
     const Op &arg = g[OpId(i)];
     OpId v = f.operand(call, i);
@@ -506,7 +517,7 @@ void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const Inlin
         return is_copied ? getCopy(f, g, v) : OpId::None;
       };
       f.copyRecords(g, list, is_straight ? f.prev(call) : f.last(to), to, get_value,
-                    [&](uint32_t loc) { return copyLoc(f, g, loc); });
+                    [&](uint32_t i) { return copyInstance(f, g, i); });
     };
     for (OpId op : g.ops(b)) {
       const Op def = g[op];

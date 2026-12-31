@@ -659,6 +659,7 @@ class Inliner : Pass {
   LocCopy last_loc;
   // The copies of Func::inlined_calls, after that of the callee itself.
   Vec<uint32_t> call_copies;
+  Vec<uint32_t> instance_copies;
 
   void estimateFrequencies(Func &f);
   int costOf(const Func &f, OpId op) const;
@@ -670,6 +671,7 @@ class Inliner : Pass {
 
   void findLivePreds(const Func &g, BlockId b);
   uint32_t copyLoc(Func &f, const Func &g, uint32_t loc);
+  uint32_t copyInstance(Func &f, const Func &g, uint32_t instance);
   OpId getCopy(Func &f, const Func &g, OpId v);
   OpId copyOp(Func &f, const Func &g, OpId op, Opcode opc);
   OpId copyByVal(Func &f, OpId call, OpId v, uint32_t size, unsigned align);

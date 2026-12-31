@@ -747,8 +747,9 @@ uint32_t BitcodeExporter::loopId(uint32_t id, uint32_t loc) {
 // The ops before the record have their numbers.
 void BitcodeExporter::addRecord(const DebugRecord &r, BlockId at) {
   OwnedVec<uint64_t> f;
-  Record out{insts.size() - 1, 0, locationNode(location(r.loc)), r.variable, 0, OpId::None, 0};
-  if (b.readNode(r.variable, f) == MDLabel) {
+  auto [variable, loc] = in->instance(r.instance);
+  Record out{insts.size() - 1, 0, locationNode(location(loc)), variable, 0, OpId::None, 0};
+  if (b.readNode(variable, f) == MDLabel) {
     out.code = RecordLabel;
     require(out.loc);
     require(out.variable);
@@ -771,16 +772,20 @@ void BitcodeExporter::addRecord(const DebugRecord &r, BlockId at) {
     v = OpId::None;
   }
   if (v != OpId::None) {
-    if (int64_t(r.offset) > 0)
-      f.append({DwPlusUconst, r.offset});
-    else if (r.offset)
-      f.append({DwConstu, -r.offset, DwMinus});
+    // LLVM takes a last DW_OP_deref of a value for "is in memory".
+    uint64_t offset = r.is_address ? r.offset : r.offset + r.pointee_offset;
+    if (int64_t(offset) > 0)
+      f.append({DwPlusUconst, offset});
+    else if (offset)
+      f.append({DwConstu, -offset, DwMinus});
     if (r.is_indirect)
       f.push(DwDeref);
-    else if (r.offset && !r.is_address)
+    else if (offset && !r.is_address)
       f.push(DwStackValue);
+    if (r.is_address && r.pointee_offset)
+      f.append({DwPlusUconst, r.pointee_offset});
   }
-  if (r.fragment_begin || (r.fragment_size && r.fragment_size != b.variableSize(r.variable)))
+  if (r.fragment_begin || (r.fragment_size && r.fragment_size != b.variableSize(variable)))
     f.append({DwFragment, r.fragment_begin, r.fragment_size});
   out.expression = addNode(MDExpression, f);
   out.value = v;
@@ -844,8 +849,9 @@ void BitcodeExporter::prepare(const Func &f, uint32_t function) {
   seen_locs.assign(f.inlined_locs.size(), false);
   auto add_records = [&](uint32_t list) {
     f.forEachRecord(list, [&](const DebugRecord &r) {
-      hoistNode(own, r.variable);
-      hoistLocation(own, r.loc);
+      auto [variable, loc] = f.instance(r.instance);
+      hoistNode(own, variable);
+      hoistLocation(own, loc);
     });
   };
   for (uint32_t i = 0; i != f.numBlocks(); ++i) {

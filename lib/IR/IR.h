@@ -316,18 +316,28 @@ struct UseRef {
 using OperandRange = std::span<const OpId>;
 using BlockRange = std::span<const BlockId>;
 
+// A variable of the source in the function or in one of its inlined calls.
+struct VariableInstance {
+  // Index of what the bridge knows.
+  uint32_t variable;
+  // As in Attachment. Only the inlined call counts, not the line.
+  uint32_t loc;
+};
+
 // What a variable of the source is from its place on. A record is no op and no
 // use, so the code does not depend on it.
 struct DebugRecord {
   // None or an erased op: not known.
   OpId value;
-  // Index of what the bridge knows, and a location as in Attachment.
-  uint32_t variable, loc;
+  // Index in Func::instances.
+  uint32_t instance;
   // Bits of the variable; size 0: all of them, whose number is not known.
   uint32_t fragment_begin, fragment_size;
+  // Added to the pointer, with is_indirect.
+  uint32_t pointee_offset;
   // The fragment is in memory at `value` for the whole function.
   bool is_address;
-  // The value is the address of the fragment.
+  // The value is the address of the fragment, or with is_address that of a pointer to it.
   bool is_indirect;
   bool is_erased;
   // Added to `value`.
@@ -386,6 +396,7 @@ class Func {
     fn(f.word_pool);
     fn(f.const_table);
     fn(f.unused);
+    fn(f.instances);
     fn(f.records);
     fn(f.record_links);
     fn(f.records_of_value);
@@ -434,6 +445,7 @@ class Func {
   };
   // Without debug info all of these are empty. A record keeps the value that
   // was erased, whose uses may still be repaired.
+  Vec<VariableInstance> instances;
   Vec<DebugRecord> records;
   Vec<RecordLinks> record_links;
   Vec<uint32_t, OpId> records_of_value;
@@ -704,6 +716,10 @@ public:
   // Places of debug records: after an op, or at the start of a block if the op
   // is None or a phi.
   bool hasRecords() const { return !records.empty(); }
+  // Each inlined call of a function has its own instances of the variables there.
+  uint32_t addInstance(VariableInstance i) { return instances.push(*arena, i); }
+  const VariableInstance &instance(uint32_t i) const { return instances[i]; }
+  uint32_t numInstances() const { return instances.size(); }
   void addRecord(const DebugRecord &r, OpId after, BlockId b);
   // A list for forEachRecord and copyRecords; it stays valid if the op is moved
   // or erased.
@@ -719,15 +735,15 @@ public:
         fn(records[r]);
   }
   // `get_copy` returns the copy of a value.
-  template <class Fn, class LocFn = std::identity>
-  void copyRecords(const Func &from, uint32_t list, OpId after, BlockId b, Fn get_copy, LocFn get_loc = {}) {
+  template <class Fn, class InstanceFn = std::identity>
+  void copyRecords(const Func &from, uint32_t list, OpId after, BlockId b, Fn get_copy, InstanceFn get_instance = {}) {
     for (uint32_t i = list; i != ~0u; i = from.record_links[i].next_in_place) {
       DebugRecord r = from.records[i];
       if (r.is_erased)
         continue;
       if (r.value != OpId::None)
         r.value = get_copy(r.value);
-      r.loc = get_loc(r.loc);
+      r.instance = get_instance(r.instance);
       addRecord(r, after, b);
     }
   }

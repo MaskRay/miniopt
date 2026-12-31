@@ -119,7 +119,7 @@ exit:
 ; SROA-NEXT:    #dbg_value(i32 poison, ![[I:[0-9]+]], !DIExpression(),
 ; SROA-NEXT:    #dbg_value(i32 poison, ![[S]], !DIExpression(DW_OP_LLVM_fragment, 64, 64),
 ; SROA-NEXT:    #dbg_value(i32 poison, ![[H]], !DIExpression(),
-; SROA-NEXT:    #dbg_value(i64 %0, ![[I]], !DIExpression(DW_OP_deref),
+; SROA-NEXT:    #dbg_value(i64 %0, ![[I]], !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref),
 ; SROA-NEXT:    #dbg_value(i64 %0, ![[S]], !DIExpression(DW_OP_LLVM_fragment, 64, 64),
 ; SROA-NEXT:    call void @llvm.memset
 ; IC-LABEL: @parts(
@@ -130,7 +130,7 @@ define void @parts(i64 %x, i8 %b, ptr %out) !dbg !27 {
   %third = getelementptr i8, ptr %s, i64 16
     #dbg_declare(ptr %s, !29, !DIExpression(), !28)
     #dbg_declare(ptr %s, !30, !DIExpression(DW_OP_plus_uconst, 16), !28)
-    #dbg_declare(ptr %s, !31, !DIExpression(DW_OP_plus_uconst, 8, DW_OP_deref), !28)
+    #dbg_declare(ptr %s, !31, !DIExpression(DW_OP_plus_uconst, 8, DW_OP_deref, DW_OP_plus_uconst, 4), !28)
     #dbg_declare(ptr %s, !32, !DIExpression(DW_OP_plus_uconst, 12), !28)
   call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 16, i1 false)
   store i64 %x, ptr %second

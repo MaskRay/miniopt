@@ -420,6 +420,8 @@ private:
   };
   OwnedVec<KnownTag> known_tags;
   IdTable call_ids, tag_ids;
+  // Of the function, by variable and inlined call.
+  IdTable instance_ids;
 
   Bitcode::Body *body = nullptr;
   Func *out = nullptr;

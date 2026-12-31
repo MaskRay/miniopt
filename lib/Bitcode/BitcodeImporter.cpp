@@ -33,6 +33,7 @@ const char *BitcodeImporter::import(uint32_t function, Func &f) {
   local_constants.clear();
   local_fields.clear();
   global_constants.clear();
+  instance_ids.clear();
   first_local = b.numValues();
   while (module_ops.size() < first_local)
     module_ops.push(OpId::None);
@@ -1246,9 +1247,15 @@ void BitcodeImporter::createRecord(const Record &from, BlockId at) {
     fail("layers of a location");
     return;
   }
-  r.loc = body->first_location + body->locations.size();
-  body->locations.push({uint32_t(node[1]), uint32_t(node[2]), uint32_t(node[3]), uint32_t(node[4]), bool(node[5])});
-  r.variable = globalNode(f[1]);
+  uint32_t variable = globalNode(f[1]), inlined_at = node[4];
+  r.instance = instance_ids.findOrAdd(uint64_t(variable) << 32 | inlined_at, out->numInstances(), [&](uint32_t i) {
+    VariableInstance other = out->instance(i);
+    return other.variable == variable && body->locations[other.loc - body->first_location].inlined_at == inlined_at;
+  });
+  if (r.instance == out->numInstances()) {
+    out->addInstance({variable, uint32_t(body->first_location + body->locations.size())});
+    body->locations.push({uint32_t(node[1]), uint32_t(node[2]), uint32_t(node[3]), inlined_at, bool(node[5])});
+  }
   if (from.code == RecordLabel) {
     out->addRecord(r, out->last(at), at);
     return;
@@ -1278,6 +1285,8 @@ void BitcodeImporter::createRecord(const Record &from, BlockId at) {
       break;
     if (op == DwPlusUconst && !r.is_indirect)
       r.offset += node[i + 1];
+    else if (op == DwPlusUconst && r.is_address && node[i + 1] <= UINT32_MAX - r.pointee_offset)
+      r.pointee_offset += node[i + 1];
     else if (op == DwDeref && !r.is_indirect)
       r.is_indirect = true;
     else if (op == DwFragment)
@@ -1287,7 +1296,7 @@ void BitcodeImporter::createRecord(const Record &from, BlockId at) {
     i += size;
   }
   if (!has_fragment)
-    if (uint64_t size = b.variableSize(r.variable); size <= UINT32_MAX)
+    if (uint64_t size = b.variableSize(variable); size <= UINT32_MAX)
       r.fragment_size = size;
   if (is_known) {
     std::span<const uint64_t> g;
