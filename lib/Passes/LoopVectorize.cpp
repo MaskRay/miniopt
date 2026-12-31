@@ -361,7 +361,9 @@ bool LoopVectorize::checkDependences(const Func &f) {
         max_lanes = std::min(max_lanes, lanes);
         continue;
       }
-      if (!aa.mayAlias(aa.getRef(a.object, 0, f[a.op].extra), aa.getRef(c.object, 0, f[c.op].extra)))
+      // Later iterations of a run before c. The tag tells only that a load does not
+      // read what an earlier store of another type wrote.
+      if (!aa.mayAlias(aa.getRef(a.object, 0, is_store ? 0 : f[a.op].extra), aa.getRef(c.object, 0, f[c.op].extra)))
         continue;
       const Check check{std::min(a.group, c.group), std::max(a.group, c.group)};
       if (std::ranges::none_of(checks, [&](Check k) { return k.a == check.a && k.b == check.b; }))

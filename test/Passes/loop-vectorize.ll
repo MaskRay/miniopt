@@ -1033,6 +1033,74 @@ exit:
   ret void
 }
 
+; Memory may get another type once it was read or written, so types do not allow
+; that a store runs before what precedes it.
+; CHECK-LABEL: @store_after_store(
+; CHECK:         [[P:%.*]] = ptrtoint ptr %0 to i64
+; CHECK-NEXT:    [[Q:%.*]] = ptrtoint ptr %1 to i64
+; CHECK-NEXT:    [[D:%.*]] = sub i64 [[P]], [[Q]]
+; CHECK-NEXT:    [[E:%.*]] = sub i64 [[D]], 1
+; CHECK-NEXT:    icmp ult i64 [[E]], 31
+define void @store_after_store(ptr %0, ptr %1) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %2 ], [ %j, %loop ]
+  %p = getelementptr inbounds i32, ptr %0, i64 %i
+  %q = getelementptr inbounds float, ptr %1, i64 %i
+  store float 2.0, ptr %q, !tbaa !5
+  store i32 1, ptr %p, !tbaa !3
+  %j = add nuw i64 %i, 1
+  %c = icmp ult i64 %j, 64
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+
+; CHECK-LABEL: @load_after_store(
+; CHECK:         [[P:%.*]] = ptrtoint ptr %0 to i64
+; CHECK-NEXT:    [[Q:%.*]] = ptrtoint ptr %1 to i64
+; CHECK-NEXT:    [[D:%.*]] = sub i64 [[P]], [[Q]]
+; CHECK-NEXT:    [[E:%.*]] = sub i64 [[D]], 1
+; CHECK-NEXT:    icmp ult i64 [[E]], 31
+define i32 @load_after_store(ptr %0, ptr %1) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %2 ], [ %j, %loop ]
+  %s = phi i32 [ 0, %2 ], [ %t, %loop ]
+  %p = getelementptr inbounds i32, ptr %0, i64 %i
+  %q = getelementptr inbounds float, ptr %1, i64 %i
+  store float 2.0, ptr %q, !tbaa !5
+  %v = load i32, ptr %p, !tbaa !3
+  %t = add i32 %s, %v
+  %j = add nuw i64 %i, 1
+  %c = icmp ult i64 %j, 64
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i32 %t
+}
+
+; A load does not read a float that an earlier iteration stored.
+; CHECK-LABEL: @store_after_load(
+; CHECK-NOT:     ptrtoint
+; CHECK:         load <4 x i32>
+; CHECK-NOT:     ptrtoint
+define i32 @store_after_load(ptr %0, ptr %1) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %2 ], [ %j, %loop ]
+  %s = phi i32 [ 0, %2 ], [ %t, %loop ]
+  %p = getelementptr inbounds i32, ptr %0, i64 %i
+  %q = getelementptr inbounds float, ptr %1, i64 %i
+  %v = load i32, ptr %p, !tbaa !3
+  store float 2.0, ptr %q, !tbaa !5
+  %t = add i32 %s, %v
+  %j = add nuw i64 %i, 1
+  %c = icmp ult i64 %j, 64
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i32 %t
+}
+
 !0 = distinct !{!0, !1, !2}
 !1 = !{!"llvm.loop.mustprogress"}
 !2 = !{!"llvm.loop.vectorize.width", i32 1}
@@ -1192,3 +1260,9 @@ exit:
   ret i32 %l
 }
 declare void @f()
+!3 = !{!4, !4, i64 0}
+!4 = !{!"int", !7, i64 0}
+!5 = !{!6, !6, i64 0}
+!6 = !{!"float", !7, i64 0}
+!7 = !{!"char", !8, i64 0}
+!8 = !{!"root"}
