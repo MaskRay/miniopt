@@ -84,7 +84,7 @@ MemoryRef AliasAnalysis::getRef(OpId pointer, uint64_t size, uint32_t tag) const
 }
 
 MemoryRef AliasAnalysis::getRef(OpId op) const {
-  return getRef(pointerOf(*f, op), m.types[accessedType(*f, op)].size, (*f)[op].extra);
+  return getRef(pointerOf(*f, op), m.types[accessedType(*f, op)].accessSize(), (*f)[op].extra);
 }
 
 // The rule of LLVM's TypeBasedAliasAnalysis.

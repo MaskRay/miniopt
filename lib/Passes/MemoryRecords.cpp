@@ -14,7 +14,7 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
   uint64_t begin = 0, size = 0;
   bool is_known = true;
   if (is_store)
-    size = m.types[f[value].type].size;
+    size = m.types[f[value].type].accessSize();
   else if (const OpId length = f.operand(op, 2); f[length].opc == Opcode::ConstInt)
     size = f.constBits(length);
   else

@@ -788,7 +788,7 @@ end:
   ret void
 }
 
-; The variable has two halves. One of them is in memory at times.
+; The variable has two halves. One of them is in memory at times. An i48 writes 6 bytes.
 ; MEMORY-LABEL: @halves(
 ; MEMORY:         %[[S:.*]] = alloca i64
 ; MEMORY-NEXT:    %[[SECOND:.*]] = getelementptr
@@ -804,6 +804,8 @@ end:
 ; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref, DW_OP_LLVM_fragment, 0, 32),
 ; MEMORY-NEXT:      #dbg_value(i32 %1, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
 ; MEMORY-NEXT:    call void @use_ptr(
+; MEMORY-NEXT:    store i48 0, ptr %[[S]]
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
 ; MEMORY-NEXT:    call void @llvm.memset
 ; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref, DW_OP_LLVM_fragment, 32, 32),
 ; MEMORY-NEXT:    br label
@@ -821,6 +823,7 @@ define void @halves(i32 %x, i32 %y) !dbg !129 {
   store i32 %x, ptr %s
     #dbg_value(i32 %y, !131, !DIExpression(DW_OP_LLVM_fragment, 32, 32), !130)
   call void @use_ptr(ptr %s)
+  store i48 0, ptr %s
   call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 8, i1 false)
   br label %next
 next:

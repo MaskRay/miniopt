@@ -161,7 +161,8 @@ bool GVN::findSources(Func &f, OpId op, bool is_walk_done) {
         continue;
       }
       OpId address = f[pointer].block == b ? f.operand(pointer, j) : pointer;
-      uint32_t state = mssa.findClobber(mssa.stateAfter(from), aa.getRef(address, m.types[type].size, f[op].extra));
+      const MemoryRef ref = aa.getRef(address, m.types[type].accessSize(), f[op].extra);
+      uint32_t state = mssa.findClobber(mssa.stateAfter(from), ref);
       Source s = findSource(f, address, type, state, from);
       const uint32_t way = i ? way_here : j;
       if (s.access == OpId::None && s.join == ~0u) {

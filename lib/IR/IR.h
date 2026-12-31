@@ -123,6 +123,9 @@ struct TypeInfo {
   // Vector: the type of its elements, which have no padding. A vector of i1
   // that a pass created is Other and has the number of elements in bits.
   TypeId element{};
+
+  // The bytes that a load or store accesses: 6 for an i48, whose size is 8.
+  uint64_t accessSize() const { return kind == TypeKind::Int ? (bits + 7) / 8 : size; }
 };
 
 struct Field {
