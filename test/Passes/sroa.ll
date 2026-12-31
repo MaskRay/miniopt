@@ -549,3 +549,36 @@ define i8 @not_the_constant(i64 %0) {
   call void @llvm.memcpy.p0.p0.i64(ptr @variable, ptr %h, i64 8, i1 true)
   ret i8 %v
 }
+
+; An i48 has a size of 8, but reads 6 bytes: the slot of 6 bytes is not too small, and nothing of it is padding.
+; CHECK-LABEL: @six_bytes
+; CHECK-NOT:     alloca
+; CHECK:         [[H:%.*]] = shl i48 {{.*}}, 16
+; CHECK:         [[V:%.*]] = or i48 {{.*}}, [[H]]
+; CHECK-NEXT:    ret i48 [[V]]
+define i48 @six_bytes(i8 %0, i32 %1) {
+  %x = alloca [6 x i8]
+  %y = alloca i48
+  store i8 %0, ptr %x
+  %p = getelementptr i8, ptr %x, i64 1
+  store i8 0, ptr %p
+  %q = getelementptr i8, ptr %x, i64 2
+  store i32 %1, ptr %q
+  %v = load i48, ptr %x
+  store i48 %v, ptr %x
+  call void @llvm.memcpy.p0.p0.i64(ptr %y, ptr %x, i64 6, i1 false)
+  %w = load i48, ptr %y
+  ret i48 %w
+}
+
+; An i24 is a part of an i48.
+; CHECK-LABEL: @three_bytes
+; CHECK-NOT:     alloca
+; CHECK:         ret i48
+define i48 @three_bytes(i48 %0, i24 %1) {
+  %x = alloca [6 x i8]
+  store i48 %0, ptr %x
+  store i24 %1, ptr %x
+  %v = load i48, ptr %x
+  ret i48 %v
+}

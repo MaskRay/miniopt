@@ -120,7 +120,7 @@ void SROA::visit(Func &f, UseRef u) {
     if ((def.flags & Volatile) || (def.opc == Opcode::Store && !u.n))
       break;
     const TypeInfo &type = m.types[accessedType(f, op)];
-    addSlice(op, operands[u.n], type.size, type.kind == TypeKind::Struct);
+    addSlice(op, operands[u.n], type.accessSize(), type.kind == TypeKind::Struct);
     return;
   }
   case Opcode::Call: {
@@ -201,7 +201,7 @@ bool SROA::splitStructs(Func &f) {
         access = f.insert(op, Opcode::Store, f.void_type, alignAt(align, x.offset), {field, field_ptr});
       }
       uint32_t begin = s.begin + x.offset;
-      addSlice({s.alloca, begin, uint32_t(begin + type.size), access}, type.kind == TypeKind::Struct);
+      addSlice({s.alloca, begin, uint32_t(begin + type.accessSize()), access}, type.kind == TypeKind::Struct);
     }
     if (is_load)
       f.replaceAllUses(op, value);
@@ -264,7 +264,7 @@ bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
     if (def.opc == Opcode::Call && (x.begin > p.begin || x.end < p.end))
       return false;
     const TypeInfo &t = m.types[p.type];
-    if (def.opc == Opcode::Call && t.bits != 8 * t.size)
+    if (def.opc == Opcode::Call && t.bits != 8 * (p.end - p.begin))
       return false; // The copy of a value would lose its padding.
     if (def.opc != Opcode::Call) {
       TypeId accessed = accessedType(f, x.op);
@@ -274,7 +274,7 @@ bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
         stores_vector |= def.opc == Opcode::Store && m.types[accessed].kind == TypeKind::Vector;
       } else if (t.kind == TypeKind::Int && t.bits == 8 * (p.end - p.begin)) {
         const TypeInfo &part = m.types[accessed];
-        if (part.kind != TypeKind::Int || part.bits != 8 * part.size)
+        if (part.kind != TypeKind::Int || part.bits != 8 * (x.end - x.begin))
           return false;
         p.has_elements = true;
       } else if (t.kind != TypeKind::Vector || accessed != t.element || (x.begin - p.begin) % m.types[accessed].size) {
@@ -441,7 +441,7 @@ bool SROA::split(Func &f, uint32_t a, std::span<const Slice> s) {
       p.type = m.getIntType(size * 8);
     }
     p.promotable = p.has_type && canPromote(f, p, s);
-    if (!p.promotable && has_whole && size <= 8 && std::has_single_bit(size)) {
+    if (!p.promotable && has_whole && size <= 8) {
       p.type = m.getIntType(size * 8);
       p.promotable = canPromote(f, p, s);
     }
