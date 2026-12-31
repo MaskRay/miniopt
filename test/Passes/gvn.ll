@@ -110,6 +110,28 @@ define i32 @may_alias(ptr %0, ptr %1) {
   ret i32 %x
 }
 
+; Only one of the arguments is noalias. The global may be behind it.
+; CHECK-LABEL: @noalias(
+; CHECK:         %[[V:.*]] = load i32, ptr %1
+; CHECK-NEXT:    store i32 1, ptr %0
+; CHECK-NEXT:    store i32 2, ptr %1
+; CHECK-NEXT:    %[[W:.*]] = load i32, ptr @word
+; CHECK-NEXT:    store i32 3, ptr %1
+; CHECK-NEXT:    %[[X:.*]] = load i32, ptr @word
+; CHECK-NEXT:    call void @four(i32 %[[V]], i32 1, i32 %[[W]], i32 %[[X]])
+define void @noalias(ptr noalias %0, ptr %1) {
+  %u = load i32, ptr %1
+  store i32 1, ptr %0
+  %v = load i32, ptr %1
+  store i32 2, ptr %1
+  %r = load i32, ptr %0
+  %w = load i32, ptr @word
+  store i32 3, ptr %1
+  %x = load i32, ptr @word
+  call void @four(i32 %v, i32 %r, i32 %w, i32 %x)
+  ret void
+}
+
 ; The first call cannot know the slot, the second gets its address, and the
 ; third may have kept it.
 ; CHECK-LABEL: @captured

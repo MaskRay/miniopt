@@ -196,8 +196,9 @@ bool AliasAnalysis::mayAlias(const MemoryRef &a, const MemoryRef &b) const {
   } else if (!is_same(a.object, b.object)) {
     if (isIdentified(a.object) && isIdentified(b.object))
       return false;
-    // An argument is older than what this function creates.
-    if ((isLocalObject(a.object) && ob.opc == Opcode::Arg) || (isLocalObject(b.object) && oa.opc == Opcode::Arg))
+    // An argument is older than what this function creates, and different from a noalias one.
+    auto is_no_arg = [&](OpId object, const Op &x) { return x.opc != Opcode::ConstSymbol && isIdentified(object); };
+    if ((ob.opc == Opcode::Arg && is_no_arg(a.object, oa)) || (oa.opc == Opcode::Arg && is_no_arg(b.object, ob)))
       return false;
     // No pointer from elsewhere points to an object that is not given away.
     auto is_from_elsewhere = [&](Opcode opc) {
