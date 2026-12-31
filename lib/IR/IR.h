@@ -322,6 +322,8 @@ struct VariableInstance {
   uint32_t variable;
   // As in Attachment. Only the inlined call counts, not the line.
   uint32_t loc;
+  // Its records mark a place in the code and have no value.
+  bool is_label = false;
   // At least the number of those that are not erased.
   uint32_t num_records = 0;
 };

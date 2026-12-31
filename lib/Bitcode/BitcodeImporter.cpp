@@ -1253,7 +1253,7 @@ void BitcodeImporter::createRecord(const Record &from, BlockId at) {
     return other.variable == variable && body->locations[other.loc - body->first_location].inlined_at == inlined_at;
   });
   if (r.instance == out->numInstances()) {
-    out->addInstance({variable, uint32_t(body->first_location + body->locations.size())});
+    out->addInstance({variable, uint32_t(body->first_location + body->locations.size()), from.code == RecordLabel});
     body->locations.push({uint32_t(node[1]), uint32_t(node[2]), uint32_t(node[3]), inlined_at, bool(node[5])});
   }
   if (from.code == RecordLabel) {

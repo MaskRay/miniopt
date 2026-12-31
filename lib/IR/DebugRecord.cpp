@@ -129,7 +129,7 @@ void Func::forgetRecords(BlockId from, BlockId to, bool is_erased) {
   for_each_list([&](uint32_t list) {
     for (uint32_t i = list; i != ~0u; i = record_links[i].next_in_place) {
       DebugRecord r = records[i];
-      if (r.is_erased || r.is_address || !instances[r.instance].num_records)
+      if (r.is_erased || r.is_address || instances[r.instance].is_label || !instances[r.instance].num_records)
         continue;
       bool is_known = false;
       forEachRecord(recordsAt(to), [&](const DebugRecord &x) { is_known |= x.isSameFragment(r); });

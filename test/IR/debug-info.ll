@@ -693,6 +693,7 @@ no:
   ret i32 1
 }
 
+; The label is only in a copy of the block, not behind it.
 ; CFG-LABEL: @copied_branch(
 ; CFG:         %[[PHI:.*]] = phi i32
 ; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
@@ -715,6 +716,7 @@ test:
   %p = phi i1 [ %d, %left ], [ %c, %right ]
   %q = phi i32 [ 1, %left ], [ 2, %right ]
     #dbg_value(i32 %q, !126, !DIExpression(), !125)
+    #dbg_label(!154, !125)
   br i1 %p, label %yes, label %no
 yes:
   call void @use(i32 %q)
@@ -999,3 +1001,4 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !151 = !DILocalVariable(name: "x", scope: !149, file: !1, line: 1, type: !145)
 !152 = !DILocalVariable(name: "y", scope: !149, file: !1, line: 1, type: !153)
 !153 = !DIBasicType(name: "short", size: 16, encoding: DW_ATE_signed)
+!154 = !DILabel(scope: !124, name: "l", file: !1, line: 1)

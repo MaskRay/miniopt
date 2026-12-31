@@ -361,7 +361,7 @@ uint32_t Inliner::copyInstance(Func &f, const Func &g, uint32_t instance) {
   uint32_t &copy = instance_copies[instance];
   if (copy == none) {
     const VariableInstance &i = g.instance(instance);
-    copy = f.addInstance({i.variable, copyLoc(f, g, i.loc)});
+    copy = f.addInstance({i.variable, copyLoc(f, g, i.loc), i.is_label});
   }
   return copy;
 }
