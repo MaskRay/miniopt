@@ -754,6 +754,8 @@ public:
   // that `from` has records of get one in `to`, without a value if what they
   // have depends on the way. `is_erased`: no way leads over `from` any more.
   void forgetRecords(BlockId from, BlockId to, bool is_erased = true);
+  // Erases the records of variables that never have a value.
+  void eraseUnknownVariables(Temp &temp);
   // The records at the start of the block of `op`, its first op that is no phi,
   // go behind it: they may name it.
   void moveRecordsBehind(OpId op);

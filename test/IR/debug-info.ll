@@ -540,8 +540,13 @@ b:
   ret i32 %y
 }
 
+; Calls copy the records of the second variable, but not of the first, which never has a value.
 define internal i32 @straight(i32 %x) !dbg !70 {
+    #dbg_value(i32 poison, !164, !DIExpression(), !163)
+    #dbg_value(i32 poison, !165, !DIExpression(), !163)
+    #dbg_label(!166, !163)
   %y = add i32 %x, 1
+    #dbg_value(i32 %y, !165, !DIExpression(), !163)
   ret i32 %y
 }
 
@@ -554,7 +559,10 @@ define internal i32 @straight(i32 %x) !dbg !70 {
 ; INLINE-NEXT:    #dbg_value(i32 %[[PHI]], ![[Y:[0-9]+]], !DIExpression(), ![[AT2]])
 ; INLINE-NEXT:    #dbg_value(i32 %[[L]], ![[LV:[0-9]+]], !DIExpression(), ![[AT2]])
 ; INLINE:         #dbg_value(i32 %[[RESULT:.*]], !{{[0-9]+}}, !DIExpression(), ![[LOC:[0-9]+]])
+; INLINE-NEXT:    #dbg_value(i32 poison, ![[LATE:[0-9]+]], !DIExpression(), ![[AT3:[0-9]+]])
+; INLINE-NEXT:    #dbg_label(!{{[0-9]+}}, ![[AT3]])
 ; INLINE-NEXT:    %[[SUM:.*]] = add i32 %0, 1
+; INLINE-NEXT:    #dbg_value(i32 %[[SUM]], ![[LATE]], !DIExpression(), ![[AT3]])
 ; INLINE-NEXT:    #dbg_value(i32 %[[SUM]], !{{[0-9]+}}, !DIExpression(), ![[LOC]])
 ; INLINE-NEXT:    #dbg_value(i32 %[[RESULT]], ![[X]], !DIExpression(), ![[AT2]])
 ; INLINE:         %[[RESULT]] = phi i32 [ %0, %{{.*}} ]
@@ -1047,3 +1055,7 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !161 = !DILocalVariable(name: "y", scope: !158, file: !1, line: 1, type: !4)
 !162 = !DILocalVariable(name: "z", scope: !158, file: !1, line: 1, type: !4)
 !155 = !DILabel(scope: !158, name: "l", file: !1, line: 1)
+!163 = !DILocation(line: 1, scope: !70)
+!164 = !DILocalVariable(name: "x", scope: !70, file: !1, line: 1, type: !4)
+!165 = !DILocalVariable(name: "y", scope: !70, file: !1, line: 1, type: !4)
+!166 = !DILabel(scope: !70, name: "l", file: !1, line: 1)

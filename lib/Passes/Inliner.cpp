@@ -168,6 +168,9 @@ void Inliner::summarize(Func &g) {
   const uint32_t function = graph.indexOf(g);
   if (!m.functions[function].num_calls || m.functions[function].no_inline)
     return;
+  // Each call would copy them.
+  if (g.hasRecords())
+    g.eraseUnknownVariables(temp);
   InlineSummary &s = graph.summaries[function];
   estimateFrequencies(g);
   s.blocks.append(dt.rpo);

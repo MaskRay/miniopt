@@ -71,6 +71,16 @@ uint32_t Func::addRecord(DebugRecord r, OpId after, BlockId b) {
   return record;
 }
 
+void Func::eraseUnknownVariables(Temp &temp) {
+  Vec<bool> is_known;
+  for (const VariableInstance &i : instances)
+    is_known.push(temp, i.is_label);
+  for (const DebugRecord &r : records)
+    is_known[r.instance] |= !r.is_erased && r.value != OpId::None;
+  for (DebugRecord &r : records)
+    r.is_erased |= !is_known[r.instance];
+}
+
 void Func::prependRecord(const DebugRecord &r, OpId after, BlockId b) {
   const bool is_start = after == OpId::None || op_pool[after].opc == Opcode::Phi;
   RecordList &list = is_start ? grownTo(*arena, records_at_start, b, {}) : grownTo(*arena, records_after_op, after, {});
