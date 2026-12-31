@@ -514,6 +514,39 @@ OpId Simplifier::simplifyCall(OpId op) {
   return getInt(f[op].type, 0);
 }
 
+// Whether `v` is known to be neither undef nor poison.
+static bool isNeverPoison(const Func &f, const ModuleInfo &m, OpId v, unsigned depth = 0) {
+  const Op &def = f[v];
+  if (isConstant(def.opc))
+    return def.opc <= Opcode::ConstNull;
+  if (def.opc == Opcode::Freeze)
+    return true;
+  auto is_known = [&](unsigned i) { return isNeverPoison(f, m, f.operand(v, i), depth + 1); };
+  if (depth == 6)
+    return false;
+  switch (def.opc) {
+  case Opcode::Shl:
+  case Opcode::LShr:
+  case Opcode::AShr:
+    if (f[f.operand(v, 1)].opc != Opcode::ConstInt || f.constBits(f.operand(v, 1)) >= m.types[def.type].bits)
+      return false;
+    [[fallthrough]];
+  case Opcode::Add:
+  case Opcode::Sub:
+  case Opcode::Mul:
+  case Opcode::And:
+  case Opcode::Or:
+  case Opcode::Xor:
+    return !(def.flags & (NUW | NSW | Exact | Disjoint)) && is_known(0) && is_known(1);
+  case Opcode::ZExt:
+  case Opcode::SExt:
+  case Opcode::Trunc:
+    return !(def.flags & (NUW | NSW | NNeg)) && is_known(0);
+  default:
+    return false;
+  }
+}
+
 OpId simplify(Func &f, const ModuleInfo &m, OpId op) {
   Simplifier s{f, m};
   Opcode opc = f[op].opc;
@@ -540,9 +573,15 @@ OpId simplify(Func &f, const ModuleInfo &m, OpId op) {
     return s.simplifyLoad(op);
   case Opcode::Call:
     return s.simplifyCall(op);
-  case Opcode::Freeze:
-    return isConstant(f[f.operand(op, 0)].opc) && f[f.operand(op, 0)].opc <= Opcode::ConstNull ? f.operand(op, 0)
-                                                                                               : OpId::None;
+  case Opcode::Freeze: {
+    const OpId v = f.operand(op, 0);
+    if (isNeverPoison(f, m, v))
+      return v;
+    // Every user sees the same value, so any will do.
+    if ((f[v].opc == Opcode::ConstUndef || f[v].opc == Opcode::ConstPoison) && m.types[f[v].type].kind == TypeKind::Int)
+      return s.getInt(f[v].type, 0);
+    return OpId::None;
+  }
   default:
     return OpId::None;
   }

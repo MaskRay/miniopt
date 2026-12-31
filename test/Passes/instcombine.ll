@@ -1233,4 +1233,48 @@ define void @absorb(i32 %0, i32 %1, i32 %2) {
   ret void
 }
 
+; A frozen undef is 0, and what is computed from frozen values needs no freeze. What may be poison keeps it.
+; CHECK-LABEL: @freezes
+; CHECK-NEXT:    [[X:%.*]] = freeze i8 %0
+; CHECK-NEXT:    [[Y:%.*]] = zext i8 [[X]] to i32
+; CHECK-NEXT:    [[Z:%.*]] = shl i32 [[Y]], 8
+; CHECK-NEXT:    [[V:%.*]] = or i32 [[Z]], 1
+; CHECK-NEXT:    call void @use(i32 [[V]])
+; CHECK-NEXT:    [[A:%.*]] = shl i32 [[Y]], %1
+; CHECK-NEXT:    [[B:%.*]] = freeze i32 [[A]]
+; CHECK-NEXT:    call void @use(i32 [[B]])
+; CHECK-NEXT:    [[C:%.*]] = add nsw i32 [[Y]], -7
+; CHECK-NEXT:    [[D:%.*]] = freeze i32 [[C]]
+; CHECK-NEXT:    call void @use(i32 [[D]])
+; CHECK-NEXT:    [[E:%.*]] = zext nneg i8 [[X]] to i32
+; CHECK-NEXT:    [[F:%.*]] = freeze i32 [[E]]
+; CHECK-NEXT:    call void @use(i32 [[F]])
+; CHECK-NEXT:    [[G:%.*]] = freeze float undef
+; CHECK-NEXT:    store float [[G]], ptr @g
+define void @freezes(i8 %0, i32 %1) {
+  %u = freeze i32 undef
+  %a = and i32 %u, -256
+  %b = or i32 %a, 1
+  %c = freeze i32 %b
+  %d = and i32 %c, -65281
+  %e = freeze i8 %0
+  %f = zext i8 %e to i32
+  %g = shl i32 %f, 8
+  %h = or i32 %d, %g
+  %i = freeze i32 %h
+  call void @use(i32 %i)
+  %j = shl i32 %f, %1
+  %k = freeze i32 %j
+  call void @use(i32 %k)
+  %l = add nsw i32 %f, -7
+  %m = freeze i32 %l
+  call void @use(i32 %m)
+  %n = zext nneg i8 %e to i32
+  %o = freeze i32 %n
+  call void @use(i32 %o)
+  %p = freeze float undef
+  store float %p, ptr @g
+  ret void
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}
