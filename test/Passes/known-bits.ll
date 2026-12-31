@@ -359,7 +359,7 @@ define i1 @always_different(i32 %0) {
   ret i1 %c
 }
 
-; The constant is shifted back unless it loses bits.
+; The constant is shifted back. If it loses bits, the result is known.
 ; CHECK-LABEL: @shifted_lt(
 ; CHECK-NEXT:    [[A:%.*]] = icmp ult i32 %0, 40
 ; CHECK-NEXT:    ret i1 [[A]]
@@ -379,9 +379,7 @@ define i1 @shifted_gt(i32 %0) {
 }
 
 ; CHECK-LABEL: @shifted_out(
-; CHECK-NEXT:    [[A:%.*]] = lshr i32 %0, 3
-; CHECK-NEXT:    [[B:%.*]] = icmp ult i32 [[A]], 536870913
-; CHECK-NEXT:    ret i1 [[B]]
+; CHECK-NEXT:    ret i1 true
 define i1 @shifted_out(i32 %0) {
   %a = lshr i32 %0, 3
   %c = icmp ult i32 %a, 536870913
@@ -389,9 +387,7 @@ define i1 @shifted_out(i32 %0) {
 }
 
 ; CHECK-LABEL: @negative_constant(
-; CHECK-NEXT:    [[A:%.*]] = lshr i32 %0, 3
-; CHECK-NEXT:    [[B:%.*]] = icmp sgt i32 [[A]], -5
-; CHECK-NEXT:    ret i1 [[B]]
+; CHECK-NEXT:    ret i1 true
 define i1 @negative_constant(i32 %0) {
   %a = lshr i32 %0, 3
   %c = icmp sgt i32 %a, -5
@@ -499,4 +495,45 @@ define i1 @multiple_of_6(i32 %0) {
   %a = srem i32 %0, 6
   %c = icmp eq i32 %a, 0
   ret i1 %c
+}
+
+; Comparisons of [0, 31] with constants outside it are known, the next two are not. If the sign bit may be set, only an unsigned one is.
+; CHECK-LABEL: @compare_range(
+; CHECK-NEXT:    [[A:%.*]] = and i32 %0, 31
+; CHECK-NEXT:    store volatile i1 false, ptr %1
+; CHECK-NEXT:    store volatile i1 false, ptr %1
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    [[B:%.*]] = icmp ugt i32 [[A]], 30
+; CHECK-NEXT:    store volatile i1 [[B]], ptr %1
+; CHECK-NEXT:    [[C:%.*]] = icmp slt i32 [[A]], 31
+; CHECK-NEXT:    store volatile i1 [[C]], ptr %1
+; CHECK-NEXT:    [[D:%.*]] = and i32 %0, -2147483617
+; CHECK-NEXT:    [[E:%.*]] = icmp slt i32 [[D]], 32
+; CHECK-NEXT:    store volatile i1 [[E]], ptr %1
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    ret void
+define void @compare_range(i32 %0, ptr %1) {
+  %a = and i32 %0, 31
+  %c1 = icmp slt i32 %a, 0
+  store volatile i1 %c1, ptr %1
+  %c2 = icmp ugt i32 %a, 31
+  store volatile i1 %c2, ptr %1
+  %c3 = icmp ult i32 %a, 32
+  store volatile i1 %c3, ptr %1
+  %c4 = icmp sgt i32 %a, -1
+  store volatile i1 %c4, ptr %1
+  %c5 = icmp slt i32 %a, 32
+  store volatile i1 %c5, ptr %1
+  %c6 = icmp ugt i32 %a, 30
+  store volatile i1 %c6, ptr %1
+  %c7 = icmp slt i32 %a, 31
+  store volatile i1 %c7, ptr %1
+  %b = and i32 %0, -2147483617
+  %c8 = icmp slt i32 %b, 32
+  store volatile i1 %c8, ptr %1
+  %c9 = icmp ult i32 %b, -2147483616
+  store volatile i1 %c9, ptr %1
+  ret void
 }

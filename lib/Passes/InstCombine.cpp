@@ -404,14 +404,19 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
 
   if (!isBinary(def.opc))
     return false;
-  if (isEquality(p) && (c & ~possibleBits(f, x)))
+  const uint64_t possible = possibleBits(f, x);
+  if (isEquality(p) && (c & ~possible))
     return replace(f, op, CompareBits, getInt(f, f[op].type, p == Pred::NE));
+  // The result for 0 and for the largest value is that for all between.
+  if (const bool if_zero = evaluate(p, 0, c, bits);
+      !isEquality(p) && if_zero == evaluate(p, possible, c, bits) && !(isSigned(p) && signExtend(possible, bits) < 0))
+    return replace(f, op, CompareBits, getInt(f, f[op].type, if_zero));
   OpId a = f.operand(x, 0), b = f.operand(x, 1);
   bool has_const = f[b].opc == Opcode::ConstInt;
   uint64_t d = has_const ? f.constBits(b) : 0;
   int64_t sd = signExtend(d, bits);
   // Shifting back the constant does not lose bits.
-  if (def.opc == Opcode::LShr && has_const && d && d < bits && !isEquality(p) && c <= lowBits(bits) >> d)
+  if (def.opc == Opcode::LShr && has_const && d && d < bits && !isEquality(p))
     return compare(CompareShifted, toUnsigned(p), a, toUnsigned(p) == Pred::UGT ? c << d | lowBits(d) : c << d);
   // The product is exact, so the order stays.
   if (def.opc == Opcode::SDiv && has_const && (def.flags & Exact) && sd > 0 && (isSigned(p) || isEquality(p)) &&
