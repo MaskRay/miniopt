@@ -1086,7 +1086,8 @@ void LoopVectorize::vectorize(Func &f, BlockId p, OpId count, uint64_t known_cou
   f.appendBr(vector_preheader, loc, vector_body);
   OpId next = emit(f, vector_body, Opcode::Add, int64_type, NUW, {index, getInt(f, lanes)});
   f.initOperand(index, 1, next);
-  OpId is_done = emit(f, vector_body, Pred::EQ, next, done);
+  OpId is_done = known_count / lanes == 1 ? f.getConst(Opcode::ConstInt, m.getIntType(1), 1)
+                                          : emit(f, vector_body, Pred::EQ, next, done);
   branch(vector_body, is_done, middle, vector_body);
   f.setPreds(vector_body, {{vector_preheader, 0}, {vector_body, 1}});
   f.setPreds(middle, {{vector_body, 0}});

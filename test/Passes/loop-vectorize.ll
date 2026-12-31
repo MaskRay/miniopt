@@ -248,6 +248,25 @@ exit:
   ret void
 }
 
+; The vectors run once.
+; CHECK-LABEL: @once(
+; CHECK:         fmul <4 x float>
+; CHECK:         br i1 true, label
+define void @once(ptr %0) {
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %1 ], [ %j, %loop ]
+  %p = getelementptr inbounds float, ptr %0, i64 %i
+  %v = load float, ptr %p
+  %w = fmul float %v, 2.0
+  store float %w, ptr %p
+  %j = add nsw i64 %i, 1
+  %c = icmp slt i64 %j, 4
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+
 ; Vectors would load parts of two recent stores.
 ; CHECK-LABEL: @distance3(
 ; CHECK-NOT:     <{{[0-9]+}} x
