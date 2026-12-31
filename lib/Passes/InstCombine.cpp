@@ -234,6 +234,18 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
                                   f.operand(d, 0) == x && f.operand(d, 1) == f.operand(y, 1))
       return change(f, op, RemainderOfDivision, f[d].opc == Opcode::UDiv ? Opcode::URem : Opcode::SRem, 0,
                     {x, f.operand(d, 1)});
+  if (def.opc == Opcode::Sub && f[x].opc == Opcode::ConstInt && f.hasOneUse(y)) {
+    // C - (Z & C) is ~Z & C, and ~(X + D) is ~D - X.
+    const bool is_masked = f[y].opc == Opcode::And && f.operand(y, 1) == x;
+    const OpId sum = is_masked ? f.operand(y, 0) : y;
+    if (f[sum].opc == Opcode::Add && f[f.operand(sum, 1)].opc == Opcode::ConstInt) {
+      const OpId z = f.operand(sum, 0);
+      const uint64_t d = f.constBits(f.operand(sum, 1));
+      if (!is_masked)
+        return change(f, op, SubOfSum, Opcode::Sub, 0, {getInt(f, t, f.constBits(x) - d), z});
+      return change(f, op, SubOfMasked, Opcode::And, 0, {f.insert(op, Opcode::Sub, t, 0, {getInt(f, t, ~d), z}), x});
+    }
+  }
   if (f[y].opc != Opcode::ConstInt)
     return false;
   uint64_t c = f.constBits(y);

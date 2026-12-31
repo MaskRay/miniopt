@@ -1062,3 +1062,44 @@ define i1 @other_space(ptr addrspace(257) dereferenceable(8) %0) {
   %c = icmp eq ptr addrspace(257) %0, null
   ret i1 %c
 }
+
+; The last two have another use of the operand, or two masks.
+; CHECK-LABEL: @subtract_sum(
+; CHECK-NEXT:  [[A:%.*]] = sub i32 2, %0
+; CHECK-NEXT:  call void @use(i32 [[A]])
+; CHECK-NEXT:  [[B:%.*]] = sub i32 0, %0
+; CHECK-NEXT:  [[C:%.*]] = and i32 [[B]], 63
+; CHECK-NEXT:  call void @use(i32 [[C]])
+; CHECK-NEXT:  [[D:%.*]] = sub i32 -6, %0
+; CHECK-NEXT:  [[E:%.*]] = and i32 [[D]], 20
+; CHECK-NEXT:  call void @use(i32 [[E]])
+; CHECK-NEXT:  [[F:%.*]] = add i32 %0, 7
+; CHECK-NEXT:  call void @use(i32 [[F]])
+; CHECK-NEXT:  [[G:%.*]] = sub i32 9, [[F]]
+; CHECK-NEXT:  call void @use(i32 [[G]])
+; CHECK-NEXT:  [[H:%.*]] = and i32 [[F]], 15
+; CHECK-NEXT:  [[I:%.*]] = sub i32 31, [[H]]
+; CHECK-NEXT:  call void @use(i32 [[I]])
+; CHECK-NEXT:  ret void
+define void @subtract_sum(i32 %0) {
+  %a1 = add nsw i32 %0, 3
+  %a = sub nsw i32 5, %a1
+  call void @use(i32 %a)
+  %b1 = add i32 %0, -1
+  %b2 = and i32 %b1, 63
+  %b3 = add nuw nsw i32 %b2, 1
+  %b = sub nuw nsw i32 64, %b3
+  call void @use(i32 %b)
+  %c1 = add i32 %0, 5
+  %c2 = and i32 %c1, 20
+  %c = sub i32 20, %c2
+  call void @use(i32 %c)
+  %d1 = add i32 %0, 7
+  call void @use(i32 %d1)
+  %d = sub i32 9, %d1
+  call void @use(i32 %d)
+  %e1 = and i32 %d1, 15
+  %e = sub i32 31, %e1
+  call void @use(i32 %e)
+  ret void
+}
