@@ -122,6 +122,46 @@ uint64_t InstCombine::possibleBits(const Func &f, OpId v, unsigned depth) const 
   }
 }
 
+// Whether the integer `v` is not negative if the phis in `assumed` were not in
+// earlier iterations.
+bool InstCombine::isNonNegative(const Func &f, OpId v, const Assumed *assumed, unsigned depth) const {
+  const Op &def = f[v];
+  for (const Assumed *a = assumed; a; a = a->next)
+    if (a->phi == v)
+      return true;
+  if (!(possibleBits(f, v, depth) >> (width(f, v) - 1) & 1))
+    return true;
+  if (depth == max_depth)
+    return false;
+  auto operand = [&](uint32_t i) { return isNonNegative(f, f.operand(v, i), assumed, depth + 1); };
+  switch (def.opc) {
+  case Opcode::Phi: {
+    const Assumed all{v, assumed};
+    return def.numOperands() <= 4 &&
+           std::ranges::all_of(f.operands(v), [&](OpId x) { return isNonNegative(f, x, &all, depth + 1); });
+  }
+  case Opcode::Add:
+  case Opcode::Mul:
+    return (def.flags & NSW) && operand(0) && operand(1);
+  case Opcode::Shl:
+    return (def.flags & NSW) && operand(0);
+  case Opcode::SDiv:
+    return operand(0) && operand(1);
+  case Opcode::UDiv:
+  case Opcode::URem:
+  case Opcode::LShr:
+  case Opcode::SRem:
+  case Opcode::AShr:
+    return operand(0);
+  case Opcode::SExt:
+    return isInt(f[f.operand(v, 0)].type) && operand(0);
+  case Opcode::Select:
+    return operand(1) && operand(2);
+  default:
+    return false;
+  }
+}
+
 // Whether `v` in `bits` bits can be computed from narrow operands, without
 // ops that stay beside new ones.
 bool InstCombine::canNarrow(const Func &f, OpId v, unsigned bits, unsigned depth) const {
@@ -224,10 +264,9 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
     if (b != OpId::None)
       return change(f, op, NarrowLogic, Opcode::ZExt, 0, {f.insert(op, def.opc, small, 0, {a, b})});
   }
-  const uint64_t sign = 1ull << (bits - 1);
-  if (def.opc == Opcode::AShr && !(possibleBits(f, x) & sign))
+  if (def.opc == Opcode::AShr && isNonNegative(f, x))
     return change(f, op, NonNegative, Opcode::LShr, def.flags & Exact, {x, y});
-  if ((def.opc == Opcode::SDiv || def.opc == Opcode::SRem) && !((possibleBits(f, x) | possibleBits(f, y)) & sign))
+  if ((def.opc == Opcode::SDiv || def.opc == Opcode::SRem) && isNonNegative(f, y) && isNonNegative(f, x))
     return change(f, op, NonNegative, def.opc == Opcode::SDiv ? Opcode::UDiv : Opcode::URem, def.flags & Exact, {x, y});
   if (def.opc == Opcode::Sub && f[y].opc == Opcode::Mul && f.hasOneUse(y))
     if (OpId d = f.operand(y, 0); (f[d].opc == Opcode::UDiv || f[d].opc == Opcode::SDiv) && f.hasOneUse(d) &&

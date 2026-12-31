@@ -326,6 +326,11 @@ private:
   OpId insertNot(Func &f, OpId before, OpId v);
 
   uint64_t possibleBits(const Func &f, OpId v, unsigned depth = 0) const;
+  struct Assumed {
+    OpId phi;
+    const Assumed *next;
+  };
+  bool isNonNegative(const Func &f, OpId v, const Assumed *assumed = nullptr, unsigned depth = 0) const;
   bool canNarrow(const Func &f, OpId v, unsigned bits, unsigned depth) const;
   OpId narrow(Func &f, OpId before, OpId v, TypeId t);
   bool foldTrunc(Func &f, OpId op);

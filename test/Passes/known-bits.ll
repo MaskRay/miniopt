@@ -152,6 +152,90 @@ define i32 @maybe_negative(i32 %0, i8 %1) {
   ret i32 %y
 }
 
+; A counter from 0 is not negative, nor is what is computed from it without overflow.
+; CHECK-LABEL: @counter(
+; CHECK-NOT:     {{ashr|sdiv|srem i32 .*, 7}}
+; CHECK:         ret void
+define void @counter(ptr %0, i1 %1, i32 %2) {
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %3 ], [ %j, %loop ]
+  %a = add nsw i32 %i, 3
+  %a1 = ashr i32 %a, 1
+  store volatile i32 %a1, ptr %0
+  %b = mul nsw i32 %i, %a
+  %b1 = ashr i32 %b, 1
+  store volatile i32 %b1, ptr %0
+  %c = shl nsw i32 %i, %2
+  %c1 = ashr i32 %c, 1
+  store volatile i32 %c1, ptr %0
+  %d = sdiv i32 %i, 5
+  %d1 = srem i32 %d, 7
+  store volatile i32 %d1, ptr %0
+  %e = srem i32 %i, %2
+  %e1 = ashr i32 %e, 1
+  store volatile i32 %e1, ptr %0
+  %u = urem i32 %i, %2
+  %u1 = ashr i32 %u, 1
+  store volatile i32 %u1, ptr %0
+  %f = ashr i32 %i, %2
+  %f1 = ashr i32 %f, 1
+  store volatile i32 %f1, ptr %0
+  %g = select i1 %1, i32 %i, i32 9
+  %g1 = ashr i32 %g, 1
+  store volatile i32 %g1, ptr %0
+  %j = add nsw i32 %i, 1
+  %x = icmp eq i32 %j, %2
+  br i1 %x, label %exit, label %loop
+exit:
+  ret void
+}
+
+; Counters that wrap, start at or step by any number, results that wrap, and one operand that may be negative.
+; CHECK-LABEL: @signed_counters(
+; CHECK-COUNT-9: ashr i32
+; CHECK-NOT:     lshr
+define void @signed_counters(ptr %0, i1 %1, i32 %2) {
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %3 ], [ %i1, %loop ]
+  %j = phi i32 [ %2, %3 ], [ %j1, %loop ]
+  %k = phi i32 [ 0, %3 ], [ %k1, %loop ]
+  %n = phi i32 [ 0, %3 ], [ %n1, %loop ]
+  %a = ashr i32 %i, 1
+  store volatile i32 %a, ptr %0
+  %b = ashr i32 %j, 1
+  store volatile i32 %b, ptr %0
+  %c = ashr i32 %k, 1
+  store volatile i32 %c, ptr %0
+  %d = mul i32 %n, 3
+  %d1 = ashr i32 %d, 1
+  store volatile i32 %d1, ptr %0
+  %e = shl i32 %n, %2
+  %e1 = ashr i32 %e, 1
+  store volatile i32 %e1, ptr %0
+  %f = mul nsw i32 %n, %2
+  %f1 = ashr i32 %f, 1
+  store volatile i32 %f1, ptr %0
+  %g = sdiv i32 %n, %2
+  %g1 = ashr i32 %g, 1
+  store volatile i32 %g1, ptr %0
+  %h = select i1 %1, i32 %n, i32 %2
+  %h1 = ashr i32 %h, 1
+  store volatile i32 %h1, ptr %0
+  %l = sub nsw i32 %n, 9
+  %l1 = ashr i32 %l, 1
+  store volatile i32 %l1, ptr %0
+  %i1 = add i32 %i, 1
+  %j1 = add nsw i32 %j, 1
+  %k1 = add nsw i32 %k, %2
+  %n1 = add nsw i32 %n, 1
+  %x = icmp eq i32 %n1, %2
+  br i1 %x, label %exit, label %loop
+exit:
+  ret void
+}
+
 ; X - X / Y * Y, of which nothing else is used.
 ; CHECK-LABEL: @remainder(
 ; CHECK-NEXT:    [[A:%.*]] = srem i32 %0, %1
