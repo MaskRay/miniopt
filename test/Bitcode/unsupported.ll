@@ -1,8 +1,8 @@
 ; A module comes back unchanged if some function is not supported.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -threads=2 -passes=inline,sroa -S %t.bc -o - 2> %t.err | FileCheck %s
+; RUN: miniopt -verify -threads=2 -passes=inline,sroa -S %s -o - 2> %t.err | FileCheck %s
 ; RUN: FileCheck --check-prefix=REPORT %s < %t.err
 
-; REPORT: miniopt: {{.*}}.bc: not optimized: operand bundle
+; REPORT: miniopt: {{.*}}.ll: not optimized: operand bundle
 
 declare void @g()
 

@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=loop-rotate -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=loop-rotate -S %s -o - | FileCheck %s
 
 declare void @use(i32)
 declare i1 @test(i32)

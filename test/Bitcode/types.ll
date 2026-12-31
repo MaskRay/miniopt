@@ -1,6 +1,6 @@
 ; Passes create types in an order that is not that of the output, and the writer
 ; adds the array types that GEPs need: each op keeps its own type.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=sroa %t.bc -o - 2> %t.err | llvm-dis | FileCheck %s
+; RUN: miniopt -verify -passes=sroa %s -o - 2> %t.err | llvm-dis | FileCheck %s
 ; RUN: FileCheck --check-prefix=READER --allow-empty %s < %t.err
 ; READER-NOT: {{.}}
 

@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=tail-recursion -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=tail-recursion -S %s -o - | FileCheck %s
 
 declare void @use(ptr nocapture)
 declare void @keep(ptr)

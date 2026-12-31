@@ -1,6 +1,6 @@
 ; A module whose locations have layers is not optimized, also if only those of debug
 ; records do.
-; RUN: llvm-as %s -o %t.bc && miniopt %t.bc -o %t.1.bc 2>&1 | FileCheck %s --check-prefix=REPORT
+; RUN: miniopt %s -o %t.1.bc 2>&1 | FileCheck %s --check-prefix=REPORT
 ; RUN: opt -passes=verify -S %t.1.bc | FileCheck %s
 
 ; REPORT: not optimized: layers of a location

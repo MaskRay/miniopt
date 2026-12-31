@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=loop-unroll,simplifycfg -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=loop-unroll,simplifycfg -S %s -o - | FileCheck %s
 
 declare void @use(i32)
 declare void @use64(i64)

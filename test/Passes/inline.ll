@@ -1,6 +1,6 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=inline %t.bc -o %t.out.bc
+; RUN: miniopt -verify -passes=inline %s -o %t.out.bc
 ; RUN: opt -passes=verify -S %t.out.bc | FileCheck %s --implicit-check-not='define internal'
-; RUN: miniopt -threads=3 -passes=loop-vectorize,inline,gvn -S %t.bc -o - | FileCheck %s --check-prefix=GVN
+; RUN: miniopt -threads=3 -passes=loop-vectorize,inline,gvn -S %s -o - | FileCheck %s --check-prefix=GVN
 
 declare void @g()
 declare void @use(ptr)

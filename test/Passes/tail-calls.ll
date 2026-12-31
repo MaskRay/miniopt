@@ -1,5 +1,5 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=tail-calls -S %t.bc -o - | FileCheck %s
-; RUN: miniopt -passes=tail-calls %t.bc -o %t.out.bc && llvm-dis %t.out.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=tail-calls -S %s -o - | FileCheck %s
+; RUN: miniopt -passes=tail-calls %s -o %t.out.bc && llvm-dis %t.out.bc -o - | FileCheck %s
 
 declare void @f()
 declare void @g(ptr)

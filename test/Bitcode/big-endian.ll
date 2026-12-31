@@ -1,5 +1,5 @@
 ; Splitting a value in memory assumes that its low part comes first.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=sroa %t.bc -o /dev/null 2>&1 | FileCheck %s
+; RUN: miniopt -verify -passes=sroa %s -o /dev/null 2>&1 | FileCheck %s
 
 ; CHECK: not optimized: data layout
 target datalayout = "E"

@@ -1,6 +1,6 @@
 ; No function gives the address of @table away, but the rotation makes a phi of
 ; it: the store to %g may write what %v loads.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=loop-rotate,gvn -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=loop-rotate,gvn -S %s -o - | FileCheck %s
 
 @table = internal global [8 x i32] zeroinitializer
 

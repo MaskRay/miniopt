@@ -1,6 +1,6 @@
 ; An internal variable goes with the stores to it if no function that stays reads it.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=inline -S %t.bc -o - | FileCheck %s
-; RUN: miniopt -verify -threads=2 -passes=inline -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=inline -S %s -o - | FileCheck %s
+; RUN: miniopt -verify -threads=2 -passes=inline -S %s -o - | FileCheck %s
 
 ; CHECK-NOT:   @{{unread|read_by_dead}}
 ; CHECK:       @read =

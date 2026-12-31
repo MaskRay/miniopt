@@ -1,6 +1,6 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=loop-vectorize -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=loop-vectorize -S %s -o - | FileCheck %s
 ; The writer gives the same vectors.
-; RUN: miniopt -passes=loop-vectorize %t.bc -o - | llvm-dis | FileCheck %s
+; RUN: miniopt -passes=loop-vectorize %s -o - | llvm-dis | FileCheck %s
 
 declare double @llvm.fmuladd.f64(double, double, double)
 declare double @llvm.fabs.f64(double)

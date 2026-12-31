@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=default -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=default -S %s -o - | FileCheck %s
 
 ; The ways are empty only after gvn: then the maximum is a select.
 ; CHECK-LABEL: @max(

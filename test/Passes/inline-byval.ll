@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=inline %t.bc -o %t.out.bc
+; RUN: miniopt -verify -passes=inline %s -o %t.out.bc
 ; RUN: opt -passes=verify -S %t.out.bc | FileCheck %s
 
 @g = global [24 x i8] zeroinitializer

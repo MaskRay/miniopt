@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=inline,gvn,licm -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=inline,gvn,licm -S %s -o - | FileCheck %s
 
 target datalayout = "e-i64:64-n8:16:32:64"
 

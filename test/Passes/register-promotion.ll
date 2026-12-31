@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=register-promotion -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=register-promotion -S %s -o - | FileCheck %s
 
 declare i1 @reads(ptr nocapture) nounwind willreturn memory(argmem: read)
 declare i1 @writes(ptr nocapture) nounwind willreturn memory(argmem: readwrite)

@@ -1,5 +1,5 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=licm -S %t.bc -o - | FileCheck %s
-; RUN: miniopt -passes=licm %t.bc -o - | llvm-dis | FileCheck %s
+; RUN: miniopt -verify -passes=licm -S %s -o - | FileCheck %s
+; RUN: miniopt -passes=licm %s -o - | llvm-dis | FileCheck %s
 
 @g = global [2 x i32] zeroinitializer, align 4
 

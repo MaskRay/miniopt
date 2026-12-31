@@ -1,5 +1,5 @@
 ; A GEP becomes byte offsets and scaled indices, in the order of its indices.
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -S %s -o - | FileCheck %s
 
 target datalayout = "e-i64:64"
 %s = type { i32, [3 x { i16, i64 }] }

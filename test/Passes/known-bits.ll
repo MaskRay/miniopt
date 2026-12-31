@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=instcombine -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=instcombine -S %s -o - | FileCheck %s
 
 ; Arithmetic that is truncated is done in the narrow type, without flags.
 ; CHECK-LABEL: @narrow_ops(

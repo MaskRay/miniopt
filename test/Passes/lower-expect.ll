@@ -1,4 +1,4 @@
-; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=lower-expect -S %t.bc -o - | FileCheck %s
+; RUN: miniopt -verify -passes=lower-expect -S %s -o - | FileCheck %s
 
 declare void @use(i32)
 declare i64 @llvm.expect.i64(i64, i64)
