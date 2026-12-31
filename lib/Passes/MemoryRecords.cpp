@@ -42,8 +42,21 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
     r.offset = r.pointee_offset = 0;
     r.is_indirect = false;
     bool is_there = false;
-    f.forEachRecord(f.recordsAfter(op), [&](const DebugRecord &x) { is_there |= x.isSameFragment(r); });
-    if (!is_there)
+    // The last record behind the store that says that the variable is in memory, which held only because of the store.
+    uint32_t in_memory = ~0u;
+    f.forEachRecord(f.recordsAfter(op), [&](const DebugRecord &x) {
+      if (x.is_indirect && x.value == object && x.overlaps(r)) {
+        in_memory = &x - f.allRecords().data();
+        is_there = false;
+      } else {
+        is_there |= x.isSameFragment(r);
+      }
+    });
+    if (is_there)
+      return;
+    if (in_memory != ~0u)
+      f.insertRecord(r, in_memory);
+    else
       f.prependRecord(r, op, f[op].block);
   });
 }

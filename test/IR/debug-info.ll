@@ -760,6 +760,31 @@ end:
   ret void
 }
 
+; The record behind the first store says that the variable is in memory, but only because of the store.
+; CFG-LABEL: @store_with_record(
+; CFG:         call void @use_ptr(
+; CFG-NEXT:    #dbg_value(i32 %1, ![[X:[0-9]+]], !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; CFG-NEXT:    #dbg_value(ptr %{{.*}}, ![[X]], !DIExpression(DW_OP_deref),
+; CFG-NEXT:    #dbg_value(i32 poison, ![[X]], !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; CFG-NEXT:    #dbg_value(ptr %{{.*}}, ![[Z:[0-9]+]], !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref),
+; CFG-NEXT:    %[[Y:.*]] = add i32 %1, 1
+define void @store_with_record(i1 %c, i32 %x) !dbg !170 {
+  %s = alloca i64
+  call void @use_ptr(ptr %s)
+  store i32 5, ptr %s
+    #dbg_value(i32 %x, !172, !DIExpression(DW_OP_LLVM_fragment, 0, 32), !171)
+    #dbg_value(ptr %s, !172, !DIExpression(DW_OP_deref), !171)
+    #dbg_value(ptr %s, !173, !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref), !171)
+  %y = add i32 %x, 1
+  br i1 %c, label %then, label %end
+then:
+  store i32 %y, ptr %s
+  br label %end
+end:
+  call void @use_ptr(ptr %s)
+  ret void
+}
+
 ; The variable has two halves. One of them is in memory at times.
 ; MEMORY-LABEL: @halves(
 ; MEMORY:         %[[S:.*]] = alloca i64
@@ -1059,3 +1084,7 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !164 = !DILocalVariable(name: "x", scope: !70, file: !1, line: 1, type: !4)
 !165 = !DILocalVariable(name: "y", scope: !70, file: !1, line: 1, type: !4)
 !166 = !DILabel(scope: !70, name: "l", file: !1, line: 1)
+!170 = distinct !DISubprogram(name: "store_with_record", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!171 = !DILocation(line: 1, scope: !170)
+!172 = !DILocalVariable(name: "x", scope: !170, file: !1, line: 1, type: !145)
+!173 = !DILocalVariable(name: "z", scope: !170, file: !1, line: 1, type: !4)
