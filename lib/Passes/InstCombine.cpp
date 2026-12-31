@@ -415,6 +415,18 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
   bool has_const = f[b].opc == Opcode::ConstInt;
   uint64_t d = has_const ? f.constBits(b) : 0;
   int64_t sd = signExtend(d, bits);
+  // (C1 << X) + C2 has few values, so try all.
+  const bool is_sum = def.opc == Opcode::Add && has_const;
+  if (OpId shl = is_sum ? a : x; f[shl].opc == Opcode::Shl && f[f.operand(shl, 0)].opc == Opcode::ConstInt) {
+    auto result = [&](unsigned by) {
+      return evaluate(p, ((f.constBits(f.operand(shl, 0)) << by) + (is_sum ? d : 0)) & lowBits(bits), c, bits);
+    };
+    unsigned by = 1;
+    while (by != bits && result(by) == result(0))
+      ++by;
+    if (by == bits)
+      return replace(f, op, CompareShift, getInt(f, f[op].type, result(0)));
+  }
   // Shifting back the constant does not lose bits.
   if (def.opc == Opcode::LShr && has_const && d && d < bits && !isEquality(p))
     return compare(CompareShifted, toUnsigned(p), a, toUnsigned(p) == Pred::UGT ? c << d | lowBits(d) : c << d);

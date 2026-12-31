@@ -39,7 +39,8 @@ FOLD(NarrowArithmetic)    // trunc (zext X + zext Y) -> X + Y
 FOLD(NonNegative)         // X >>s C -> X >> C, the same for / and %
 FOLD(RemainderOfDivision) // X - X / Y * Y -> X % Y
 FOLD(UselessMask)         // X & C -> X if the bits of ~C are 0 in X
-FOLD(CompareBits)         // X == C -> false if a bit of C is 0 in X
+FOLD(CompareBits)         // X < C -> false if no bits that may be set in X make it true
+FOLD(CompareShift)        // C1 << X < C2 -> false if it is for each X
 FOLD(CompareShifted)      // X >> C < D -> X < D << C
 FOLD(CompareMasked)       // (X >> C & D) == 0 -> (X & D << C) == 0
 

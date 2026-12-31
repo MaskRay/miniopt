@@ -537,3 +537,36 @@ define void @compare_range(i32 %0, ptr %1) {
   store volatile i1 %c9, ptr %1
   ret void
 }
+
+; Comparisons that have the same result for each shift are known. The last three differ for 1 << 31, 1 << 1 and 1 << 31.
+; CHECK-LABEL: @compare_shifts(
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    [[A:%.*]] = shl i32 1, %0
+; CHECK-NEXT:    [[D:%.*]] = add i32 [[A]], -1
+; CHECK-NEXT:    store volatile i1 true, ptr %1
+; CHECK-NEXT:    store volatile i1 false, ptr %1
+; CHECK-NEXT:    [[B:%.*]] = icmp sgt i32 [[A]], 0
+; CHECK-NEXT:    store volatile i1 [[B]], ptr %1
+; CHECK-NEXT:    [[C:%.*]] = icmp eq i32 [[A]], 2
+; CHECK-NEXT:    store volatile i1 [[C]], ptr %1
+; CHECK-NEXT:    [[E:%.*]] = icmp ult i32 [[D]], 2147483647
+; CHECK-NEXT:    store volatile i1 [[E]], ptr %1
+; CHECK-NEXT:    ret void
+define void @compare_shifts(i32 %0, ptr %1) {
+  %a = shl i32 -1, %0
+  %c1 = icmp slt i32 %a, 0
+  store volatile i1 %c1, ptr %1
+  %b = shl i32 1, %0
+  %d = add i32 %b, -1
+  %c2 = icmp sgt i32 %d, -2
+  store volatile i1 %c2, ptr %1
+  %c3 = icmp eq i32 %b, 3
+  store volatile i1 %c3, ptr %1
+  %c4 = icmp sgt i32 %b, 0
+  store volatile i1 %c4, ptr %1
+  %c5 = icmp eq i32 %b, 2
+  store volatile i1 %c5, ptr %1
+  %c6 = icmp ult i32 %d, 2147483647
+  store volatile i1 %c6, ptr %1
+  ret void
+}
