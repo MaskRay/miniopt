@@ -45,7 +45,7 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
     // The last record behind the store that says that the variable is in memory, which held only because of the store.
     uint32_t in_memory = ~0u;
     f.forEachRecord(f.recordsAfter(op), [&](const DebugRecord &x) {
-      if (x.is_indirect && x.value == object && x.overlaps(r)) {
+      if ((x.is_address || x.is_indirect) && x.value == object && x.overlaps(r)) {
         in_memory = &x - f.allRecords().data();
         is_there = false;
       } else {

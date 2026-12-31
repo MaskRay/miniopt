@@ -767,6 +767,8 @@ end:
 ; CFG-NEXT:    #dbg_value(ptr %{{.*}}, ![[X]], !DIExpression(DW_OP_deref),
 ; CFG-NEXT:    #dbg_value(i32 poison, ![[X]], !DIExpression(DW_OP_LLVM_fragment, 0, 32),
 ; CFG-NEXT:    #dbg_value(ptr %{{.*}}, ![[Z:[0-9]+]], !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref),
+; CFG-NEXT:    #dbg_declare(ptr %{{.*}}, ![[D:[0-9]+]], !DIExpression(),
+; CFG-NEXT:    #dbg_value(i32 5, ![[D]], !DIExpression(DW_OP_LLVM_fragment, 0, 32),
 ; CFG-NEXT:    %[[Y:.*]] = add i32 %1, 1
 define void @store_with_record(i1 %c, i32 %x) !dbg !170 {
   %s = alloca i64
@@ -775,6 +777,7 @@ define void @store_with_record(i1 %c, i32 %x) !dbg !170 {
     #dbg_value(i32 %x, !172, !DIExpression(DW_OP_LLVM_fragment, 0, 32), !171)
     #dbg_value(ptr %s, !172, !DIExpression(DW_OP_deref), !171)
     #dbg_value(ptr %s, !173, !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref), !171)
+    #dbg_declare(ptr %s, !174, !DIExpression(), !171)
   %y = add i32 %x, 1
   br i1 %c, label %then, label %end
 then:
@@ -1088,3 +1091,4 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !171 = !DILocation(line: 1, scope: !170)
 !172 = !DILocalVariable(name: "x", scope: !170, file: !1, line: 1, type: !145)
 !173 = !DILocalVariable(name: "z", scope: !170, file: !1, line: 1, type: !4)
+!174 = !DILocalVariable(name: "w", scope: !170, file: !1, line: 1, type: !145)
