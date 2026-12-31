@@ -64,6 +64,7 @@ uint32_t Func::addRecord(DebugRecord r, OpId after, BlockId b) {
   if (!r.is_address)
     r.offset += std::exchange(r.pointee_offset, 0);
   uint32_t record = records.push(*arena, r);
+  ++instances[r.instance].num_records;
   record_links.push(*arena, {~0u, ~0u});
   linkToValue(record);
   appendRecords({record, record}, after, b);
@@ -89,8 +90,73 @@ uint32_t Func::findRecordAtEnd(const DebugRecord &r, BlockId b) const {
   return found;
 }
 
+bool Func::holdsBefore(const DebugRecord &r, BlockId b) const {
+  for (uint32_t i = 0; i != numPreds(b); ++i) {
+    uint32_t last = findRecordAtEnd(r, preds(b)[i]);
+    if (last == ~0u)
+      return false;
+    const DebugRecord &x = records[last];
+    if (x.value != valueFrom(r.value, b, i) || !x.isSameFragment(r) || x.offset != r.offset ||
+        x.is_address != r.is_address || x.is_indirect != r.is_indirect || x.is_home != r.is_home)
+      return false;
+  }
+  return true;
+}
+
+void Func::forgetRecords(BlockId from, BlockId to, bool is_erased) {
+  if (!hasRecords())
+    return;
+  auto for_each_list = [&](auto fn) {
+    fn(recordsAt(from));
+    for (OpId op : ops(from))
+      fn(recordsAfter(op));
+  };
+  // Without a record elsewhere, nothing says what the variable had before.
+  if (is_erased)
+    for_each_list([&](uint32_t list) {
+      for (uint32_t i = list; i != ~0u; i = record_links[i].next_in_place)
+        --instances[records[i].instance].num_records;
+    });
+  for_each_list([&](uint32_t list) {
+    for (uint32_t i = list; i != ~0u; i = record_links[i].next_in_place) {
+      DebugRecord r = records[i];
+      if (r.is_erased || r.is_address || !instances[r.instance].num_records)
+        continue;
+      bool is_known = false;
+      forEachRecord(recordsAt(to), [&](const DebugRecord &x) { is_known |= x.isSameFragment(r); });
+      if (is_known)
+        continue;
+      uint32_t last = findRecordAtEnd(r, from);
+      if (last != ~0u && records[last].isSameFragment(r))
+        r = records[last];
+      const OpId last_value = r.value;
+      Opcode opc = r.value == OpId::None ? Opcode::Dead : op_pool[r.value].opc;
+      bool holds = (isConstant(opc) || opc == Opcode::Arg || opc == Opcode::Alloca) && holdsBefore(r, to);
+      for (OpId phi : phis(to)) {
+        if (holds)
+          break;
+        if (!contains(operands(phi), last_value))
+          continue;
+        r.value = phi;
+        holds = holdsBefore(r, to);
+      }
+      if (!holds) {
+        r.value = OpId::None;
+        r.offset = 0;
+        r.is_indirect = r.is_home = false;
+      }
+      // In front of the others, which may change a part of the variable.
+      const RecordList others = std::exchange(grownTo(*arena, records_at_start, to, {}), {});
+      addRecord(r, OpId::None, to);
+      if (others.first != ~0u)
+        appendRecords(others, OpId::None, to);
+    }
+  });
+}
+
 void Func::insertRecord(const DebugRecord &r, uint32_t i) {
   uint32_t record = records.push(*arena, r);
+  ++instances[r.instance].num_records;
   uint32_t next = record_links[i].next_in_place;
   record_links.push(*arena, {next, ~0u});
   record_links[i].next_in_place = record;

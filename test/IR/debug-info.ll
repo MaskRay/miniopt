@@ -7,6 +7,7 @@
 ; RUN: miniopt -verify -passes=loop-unroll,instcombine %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=UNROLL
 ; RUN: miniopt -verify -passes=jump-threading %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=THREAD
 ; RUN: miniopt -verify -passes=indvar-widen %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=WIDEN
+; RUN: miniopt -verify -passes=loop-deletion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=DELETE
 ; RUN: miniopt -verify -passes=inline %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=INLINE
 ; RUN: miniopt -verify -passes=tail-recursion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=TAIL
 ; RUN: miniopt -verify -passes=register-promotion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=PROMOTE
@@ -578,6 +579,150 @@ define i32 @no_location(i32 %a) {
   ret i32 %r
 }
 
+; In the exit, x is not 0, y has the argument of all ways, but for the part that
+; the exit changes, and z a record of its own.
+; DELETE-LABEL: @dead_loop(
+; DELETE-NEXT:    #dbg_value(i32 0, ![[X:[0-9]+]], !DIExpression(),
+; DELETE-NEXT:    #dbg_value(i32 1, ![[Y:[0-9]+]], !DIExpression(),
+; DELETE-NEXT:    #dbg_value(i32 1, ![[Z:[0-9]+]], !DIExpression(),
+; DELETE-NEXT:    br
+; DELETE:         #dbg_value(i32 %{{.*}}, ![[Y]], !DIExpression(),
+; DELETE-NEXT:    #dbg_value(i32 poison, ![[X]], !DIExpression(),
+; DELETE-NEXT:    #dbg_value(i32 2, ![[Z]], !DIExpression(),
+; DELETE-NEXT:    #dbg_value(i16 7, ![[Y]], !DIExpression(DW_OP_LLVM_fragment, 0, 16),
+; DELETE-NEXT:    call
+define i32 @dead_loop(i32 %n, i32 %x) !dbg !104 {
+entry:
+    #dbg_value(i32 0, !106, !DIExpression(), !105)
+    #dbg_value(i32 1, !107, !DIExpression(), !105)
+    #dbg_value(i32 1, !108, !DIExpression(), !105)
+  br label %body
+body:
+  %i = phi i32 [ 0, %entry ], [ %next, %body ]
+    #dbg_value(i32 %i, !106, !DIExpression(), !105)
+    #dbg_value(i32 %i, !107, !DIExpression(), !105)
+    #dbg_value(i32 %x, !107, !DIExpression(), !105)
+    #dbg_value(i32 %i, !108, !DIExpression(), !105)
+  %next = add nuw nsw i32 %i, 1
+  %c = icmp ult i32 %next, 100
+  br i1 %c, label %body, label %exit
+exit:
+    #dbg_value(i32 2, !108, !DIExpression(), !105)
+    #dbg_value(i16 7, !107, !DIExpression(DW_OP_LLVM_fragment, 0, 16), !105)
+  call void @use(i32 1)
+  ret i32 %n
+}
+
+; The block between has a phi for y, and x is another value there than on the other way.
+; CFG-LABEL: @empty_block(
+; CFG:         %[[PHI:.*]] = phi i32 [ 1, {{.*}} ], [ 7, {{.*}} ], [ %{{.*}}, {{.*}} ]
+; CFG-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    call
+define i32 @empty_block(i1 %c, i1 %d, i32 %x) !dbg !109 {
+entry:
+    #dbg_value(i32 5, !111, !DIExpression(), !110)
+  br i1 %c, label %left, label %right
+left:
+  call void @use(i32 1)
+  br i1 %d, label %empty, label %other
+right:
+  call void @use(i32 2)
+  br i1 %d, label %empty, label %other
+empty:
+  %p = phi i32 [ 1, %left ], [ %x, %right ]
+    #dbg_value(i32 %p, !112, !DIExpression(), !110)
+    #dbg_value(i32 %p, !111, !DIExpression(), !110)
+  br label %end
+other:
+  call void @use(i32 3)
+    #dbg_value(i32 7, !112, !DIExpression(), !110)
+  br label %end
+end:
+  %q = phi i32 [ %p, %empty ], [ 7, %other ]
+  call void @use(i32 %q)
+  ret i32 %q
+}
+
+; The code after it computes a select for x, but none for y.
+; CFG-LABEL: @select(
+; CFG:         %[[SELECT:.*]] = select
+; CFG-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    #dbg_value(i32 %[[SELECT]], !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    call
+define i32 @select(i1 %c, i32 %x) !dbg !114 {
+entry:
+    #dbg_value(i32 5, !116, !DIExpression(), !115)
+    #dbg_value(i32 5, !117, !DIExpression(), !115)
+  br i1 %c, label %then, label %end
+then:
+  %y = add i32 %x, 1
+    #dbg_value(i32 %y, !116, !DIExpression(), !115)
+    #dbg_value(i32 %x, !117, !DIExpression(), !115)
+  br label %end
+end:
+  %q = phi i32 [ %y, %then ], [ 5, %entry ]
+  call void @use(i32 %q)
+  ret i32 %q
+}
+
+; CFG-LABEL: @constant_way(
+; CFG:         %[[PHI:.*]] = phi i32
+; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    call void @use(i32 %[[PHI]])
+; CFG-NEXT:    ret i32 0
+define i32 @constant_way(i1 %c, i1 %d) !dbg !119 {
+entry:
+  br i1 %c, label %left, label %right
+left:
+  call void @use(i32 1)
+  br label %test
+right:
+  call void @use(i32 2)
+  br i1 %d, label %test, label %no
+test:
+  %p = phi i1 [ true, %left ], [ %c, %right ]
+  %q = phi i32 [ 1, %left ], [ 2, %right ]
+    #dbg_value(i32 %q, !121, !DIExpression(), !120)
+  br i1 %p, label %yes, label %no
+yes:
+  call void @use(i32 %q)
+  ret i32 0
+no:
+  ret i32 1
+}
+
+; CFG-LABEL: @copied_branch(
+; CFG:         %[[PHI:.*]] = phi i32
+; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    call void @use(i32 %[[PHI]])
+; CFG-NEXT:    ret i32 0
+; CFG:         %[[PHI:.*]] = phi i32
+; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    call void @use(i32 %[[PHI]])
+; CFG-NEXT:    ret i32 1
+define i32 @copied_branch(i1 %c, i1 %d) !dbg !124 {
+entry:
+  br i1 %c, label %left, label %right
+left:
+  call void @use(i32 1)
+  br label %test
+right:
+  call void @use(i32 2)
+  br label %test
+test:
+  %p = phi i1 [ %d, %left ], [ %c, %right ]
+  %q = phi i32 [ 1, %left ], [ 2, %right ]
+    #dbg_value(i32 %q, !126, !DIExpression(), !125)
+  br i1 %p, label %yes, label %no
+yes:
+  call void @use(i32 %q)
+  ret i32 0
+no:
+  call void @use(i32 %q)
+  ret i32 1
+}
+
 @g = global i32 0
 declare void @use(i32)
 declare void @use_ptr(ptr)
@@ -681,3 +826,22 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !101 = distinct !DISubprogram(name: "rounds", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
 !102 = !DILocation(line: 1, scope: !101)
 !103 = !DILocalVariable(name: "v", scope: !101, file: !1, line: 1, type: !4)
+!104 = distinct !DISubprogram(name: "dead_loop", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!105 = !DILocation(line: 1, scope: !104)
+!106 = !DILocalVariable(name: "x", scope: !104, file: !1, line: 1, type: !4)
+!107 = !DILocalVariable(name: "y", scope: !104, file: !1, line: 1, type: !4)
+!108 = !DILocalVariable(name: "z", scope: !104, file: !1, line: 1, type: !4)
+!109 = distinct !DISubprogram(name: "empty_block", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!110 = !DILocation(line: 1, scope: !109)
+!111 = !DILocalVariable(name: "x", scope: !109, file: !1, line: 1, type: !4)
+!112 = !DILocalVariable(name: "y", scope: !109, file: !1, line: 1, type: !4)
+!114 = distinct !DISubprogram(name: "select", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!115 = !DILocation(line: 1, scope: !114)
+!116 = !DILocalVariable(name: "x", scope: !114, file: !1, line: 1, type: !4)
+!117 = !DILocalVariable(name: "y", scope: !114, file: !1, line: 1, type: !4)
+!119 = distinct !DISubprogram(name: "constant_way", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!120 = !DILocation(line: 1, scope: !119)
+!121 = !DILocalVariable(name: "x", scope: !119, file: !1, line: 1, type: !4)
+!124 = distinct !DISubprogram(name: "copied_branch", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!125 = !DILocation(line: 1, scope: !124)
+!126 = !DILocalVariable(name: "x", scope: !124, file: !1, line: 1, type: !4)

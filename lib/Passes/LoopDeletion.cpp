@@ -72,6 +72,8 @@ bool LoopDeletion::run(Func &f) {
     // Lead the edges into the loop to the exit, with the phi operands of an edge
     // out of it.
     BlockId header = body[0];
+    for (BlockId b : body)
+      f.forgetRecords(b, exit);
     for (uint32_t i = 0; i != f.numPreds(header); ++i)
       if (!li.contains(loop, f.preds(header)[i]))
         f.addPred(exit, f.predEdge(header, i), way_out);

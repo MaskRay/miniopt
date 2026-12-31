@@ -747,7 +747,7 @@ uint32_t BitcodeExporter::loopId(uint32_t id, uint32_t loc) {
 // The ops before the record have their numbers.
 void BitcodeExporter::addRecord(const DebugRecord &r, BlockId at) {
   OwnedVec<uint64_t> f;
-  auto [variable, loc] = in->instance(r.instance);
+  auto [variable, loc, num_records] = in->instance(r.instance);
   Record out{insts.size() - 1, 0, locationNode(location(loc)), variable, 0, OpId::None, 0};
   if (b.readNode(variable, f) == MDLabel) {
     out.code = RecordLabel;
@@ -848,7 +848,7 @@ void BitcodeExporter::prepare(const Func &f, uint32_t function) {
   seen_locs.assign(f.inlined_locs.size(), false);
   auto add_records = [&](uint32_t list) {
     f.forEachRecord(list, [&](const DebugRecord &r) {
-      auto [variable, loc] = f.instance(r.instance);
+      auto [variable, loc, num_records] = f.instance(r.instance);
       hoistNode(own, variable);
       hoistLocation(own, loc);
     });

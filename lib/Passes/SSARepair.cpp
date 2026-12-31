@@ -94,15 +94,9 @@ void SSARepair::describePhis(Func &f, std::span<const OpId> values) {
   for (bool again = true; again;) {
     again = false;
     for (uint32_t i : phi_records) {
-      const DebugRecord &r = f.record(i);
-      auto comes_from = [&](uint32_t pred) {
-        uint32_t x = f.findRecordAtEnd(r, f.preds(f[r.value].block)[pred]);
-        return x != ~0u && f.record(x).value == f.operand(r.value, pred) && f.record(x).isSameFragment(r) &&
-               f.record(x).offset == r.offset && !f.record(x).is_address && !f.record(x).is_indirect;
-      };
-      for (uint32_t pred = 0; !r.is_erased && pred != f[r.value].numOperands(); ++pred)
-        if (!comes_from(pred))
-          f.record(i).is_erased = again = true;
+      DebugRecord &r = f.record(i);
+      if (!r.is_erased && !f.holdsBefore(r, f[r.value].block))
+        r.is_erased = again = true;
     }
   }
 }

@@ -322,6 +322,8 @@ struct VariableInstance {
   uint32_t variable;
   // As in Attachment. Only the inlined call counts, not the line.
   uint32_t loc;
+  // At least the number of those that are not erased.
+  uint32_t num_records = 0;
 };
 
 // What a variable of the source is from its place on. A record is no op and no
@@ -740,6 +742,13 @@ public:
   // The number of the record that says at the end of `b` where the fragment of
   // `r` is, or a part of it; ~0 if that depends on the way to `b`.
   uint32_t findRecordAtEnd(const DebugRecord &r, BlockId b) const;
+  // Whether `r` holds at the end of each block before `b`. A phi of `b` stands
+  // for the value that comes from there.
+  bool holdsBefore(const DebugRecord &r, BlockId b) const;
+  // Before a pass lets ways that led to `to` over `from` skip it. The variables
+  // that `from` has records of get one in `to`, without a value if what they
+  // have depends on the way. `is_erased`: no way leads over `from` any more.
+  void forgetRecords(BlockId from, BlockId to, bool is_erased = true);
   // The records at the start of the block of `op`, its first op that is no phi,
   // go behind it: they may name it.
   void moveRecordsBehind(OpId op);
