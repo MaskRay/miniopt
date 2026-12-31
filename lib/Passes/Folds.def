@@ -1,0 +1,46 @@
+//===- Folds.def - Folds of InstCombine ------------------------*- C++ -*-===//
+// FOLD(Name). C: a constant, X, Y: any value.
+
+FOLD(Simplify)        // to an existing value or a constant
+FOLD(ConstantRight)   // C op X -> X op C, also comparisons
+FOLD(Reassociate)     // (X op C) op C -> X op C
+FOLD(SubConstant)     // X - C -> X + -C
+FOLD(Double)          // X + X -> X << 1
+FOLD(PowerOfTwo)      // *, /, % -> <<, >>, &
+FOLD(ShiftOfShift)    // two shifts by constants
+FOLD(NotOfCompare)    // !(X < Y) -> X >= Y
+FOLD(OffsetOfOffset)  // GEP (GEP X, C), C -> GEP X, C
+FOLD(ConstantScale)   // GEP X, C * S -> GEP X, C
+FOLD(CastOfCast)
+FOLD(MaskOfTrunc)     // zext (trunc X) -> X & C
+FOLD(StrictPredicate) // X <= C -> X < C, X < 1 -> X == 0
+FOLD(CompareBool)     // X == false -> !X
+FOLD(CompareExtended) // ext X < ext Y -> X < Y
+FOLD(CompareOffset)   // X + C < C -> X < C
+FOLD(CompareNext)     // X > Y - 1 -> X >= Y
+FOLD(CompareToZero)   // X - Y == 0, X ^ Y == 0 -> X == Y
+FOLD(ComparePhi)      // phi (C, C) < C -> phi (C, C)
+FOLD(CompareSelect)   // select (X, C, C) < C -> X, !X or C
+FOLD(CompareRange)    // X > C && X < C -> X + C < C, the same for ||
+FOLD(CompareSelectNull) // select (X, Y, null) == null -> select (X, Y == null, true)
+FOLD(CompareGEP)      // GEP X, Y == GEP X, Z -> Y == Z
+FOLD(SelectBool)      // select X, 1, 0 -> zext X
+FOLD(SelectNot)       // select !X, Y, Z -> select X, Z, Y
+FOLD(BranchNot)       // the same for a branch
+FOLD(StoreUndef)
+FOLD(EmptyCopy)       // memory intrinsic of length 0
+FOLD(Power)           // pow (1, X) -> 1, pow (X, 2) -> X * X
+FOLD(CompareEmpty)    // strcmp(x, "") -> x[0]
+FOLD(SmallCopy)       // memcpy of 1, 2, 4 or 8 bytes -> load, store
+FOLD(SinkBelowPhi)    // phi (X op Z, Y op Z) -> phi (X, Y) op Z
+FOLD(NarrowLogic)     // zext X & zext Y -> zext (X & Y)
+FOLD(SplitOffset)     // GEP X, Y + C -> GEP (GEP X, Y), C
+FOLD(NarrowArithmetic)    // trunc (zext X + zext Y) -> X + Y
+FOLD(NonNegative)         // X >>s C -> X >> C, the same for / and %
+FOLD(RemainderOfDivision) // X - X / Y * Y -> X % Y
+FOLD(UselessMask)         // X & C -> X if the bits of ~C are 0 in X
+FOLD(CompareBits)         // X == C -> false if a bit of C is 0 in X
+FOLD(CompareShifted)      // X >> C < D -> X < D << C
+FOLD(CompareMasked)       // (X >> C & D) == 0 -> (X & D << C) == 0
+
+#undef FOLD

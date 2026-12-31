@@ -1,0 +1,504 @@
+; RUN: llvm-as %s -o %t.bc && miniopt -verify -passes=sroa -S %t.bc -o - | FileCheck %s
+
+target datalayout = "e-i64:64-n8:16:32:64"
+
+%pair = type { i32, ptr }
+
+declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+declare void @llvm.lifetime.start.p0(ptr)
+declare void @use(ptr)
+declare void @f()
+@g = external global ptr
+
+; A phi where two stores meet, none where the value is not live.
+; CHECK-LABEL: @phi
+; CHECK-NOT:   alloca
+; CHECK:       [[P:%.*]] = phi i32 [ 1, {{.*}} ], [ %1, {{.*}} ]
+; CHECK-NEXT:  ret i32 [[P]]
+define i32 @phi(i1 %0, i32 %1) {
+  %x = alloca i32
+  %dead = alloca i32
+  call void @llvm.lifetime.start.p0(ptr %x)
+  br i1 %0, label %a, label %b
+a:
+  store i32 1, ptr %x
+  store i32 1, ptr %dead
+  br label %c
+b:
+  store i32 %1, ptr %x
+  store i32 2, ptr %dead
+  br label %c
+c:
+  %v = load i32, ptr %x
+  ret i32 %v
+}
+
+; The loop header needs a phi; the first iteration reads undef.
+; CHECK-LABEL: @loop
+; CHECK:       phi i32 [ undef, %1 ], [ [[N:%.*]], %2 ]
+; CHECK-NEXT:  [[N]] = add i32
+define void @loop(i1 %0) {
+  %x = alloca i32
+  br label %l
+l:
+  %v = load i32, ptr %x
+  %n = add i32 %v, 1
+  store i32 %n, ptr %x
+  br i1 %0, label %l, label %e
+e:
+  ret void
+}
+
+; A copy through a slot becomes one access for each field.
+; CHECK-LABEL: @fields
+; CHECK-NEXT:  [[A:%.*]] = load i32, ptr %0, align 8
+; CHECK-NEXT:  [[G:%.*]] = getelementptr inbounds i8, ptr %0, i64 8
+; CHECK-NEXT:  [[B:%.*]] = load ptr, ptr [[G]], align 8
+; CHECK-NEXT:  store i32 [[A]], ptr [[B]]
+; CHECK-NEXT:  ret void
+define void @fields(ptr %0) {
+  %x = alloca %pair, align 8
+  %y = alloca %pair, align 8
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %x, ptr align 8 %0, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %y, ptr align 8 %x, i64 16, i1 false)
+  %a = load i32, ptr %y
+  %p = getelementptr %pair, ptr %y, i64 0, i32 1
+  %b = load ptr, ptr %p
+  store i32 %a, ptr %b
+  ret void
+}
+
+; CHECK-LABEL: @set
+; CHECK-NEXT:  ret i32 16843009
+define i32 @set() {
+  %x = alloca [4 x i32]
+  call void @llvm.memset.p0.i64(ptr %x, i8 1, i64 16, i1 false)
+  %p = getelementptr i8, ptr %x, i64 8
+  %v = load i32, ptr %p
+  ret i32 %v
+}
+
+; An integer and a pointer of the same width share a value; i1 has padding.
+; CHECK-LABEL: @cast
+; CHECK-NEXT:  [[C:%.*]] = ptrtoint ptr %0 to i64
+; CHECK-NEXT:  ret i64 [[C]]
+define i64 @cast(ptr %0) {
+  %x = alloca i64
+  store ptr %0, ptr %x
+  %v = load i64, ptr %x
+  ret i64 %v
+}
+
+; CHECK-LABEL: @padding
+; CHECK:       alloca
+; CHECK:       call void @llvm.memcpy
+define i1 @padding(ptr %0) {
+  %x = alloca i8
+  call void @llvm.memcpy.p0.p0.i64(ptr %x, ptr %0, i64 1, i1 false)
+  %v = load i1, ptr %x
+  ret i1 %v
+}
+
+; An overlap keeps its part in memory; the other field is promoted.
+; CHECK-LABEL: @overlap
+; CHECK-NEXT:  [[X:%.*]] = alloca [8 x i8]
+; CHECK-NEXT:  store double %0, ptr [[X]]
+; CHECK-NEXT:  [[H:%.*]] = getelementptr inbounds i8, ptr [[X]], i64 4
+; CHECK-NEXT:  [[V:%.*]] = load float, ptr [[H]]
+; CHECK-NEXT:  [[S:%.*]] = fadd float [[V]], 7.000000e+00
+define float @overlap(double %0) {
+  %x = alloca [2 x i64]
+  store double %0, ptr %x
+  %p = getelementptr i8, ptr %x, i64 8
+  store float 7.0, ptr %p
+  %h = getelementptr i8, ptr %x, i64 4
+  %v = load float, ptr %h
+  %w = load float, ptr %p
+  %s = fadd float %v, %w
+  ret float %s
+}
+
+; One integer holds the overlapping parts. Poison in one of them must not reach
+; the others.
+; CHECK-LABEL: @parts
+; CHECK-NEXT:  [[P:%.*]] = ptrtoint ptr %0 to i64
+; CHECK-NEXT:  [[F:%.*]] = freeze i8 %1
+; CHECK-NEXT:  [[Z:%.*]] = zext i8 [[F]] to i64
+; CHECK-NEXT:  [[W:%.*]] = freeze i64 [[P]]
+; CHECK-NEXT:  [[S:%.*]] = shl i64 [[Z]], 8
+; CHECK-NEXT:  [[A:%.*]] = and i64 [[W]], -65281
+; CHECK-NEXT:  [[O:%.*]] = or i64 [[A]], [[S]]
+; CHECK-NEXT:  inttoptr i64 [[O]] to ptr
+define i32 @parts(ptr %0, i8 %1) {
+  %y = alloca [2 x i64]
+  %x = getelementptr i8, ptr %y, i64 8
+  store ptr %0, ptr %x
+  %x1 = getelementptr i8, ptr %x, i64 1
+  store i8 %1, ptr %x1
+  %l = load i32, ptr %x
+  %x4 = getelementptr i8, ptr %x, i64 4
+  %h = load i32, ptr %x4
+  %s = add i32 %l, %h
+  ret i32 %s
+}
+
+; No access of the whole slot, and a part with padding bits.
+; CHECK-LABEL: @not_parts
+; CHECK-COUNT-2: = alloca
+define void @not_parts(i32 %0, i32 %1, ptr %2) {
+  %x = alloca i64
+  %y = alloca i32
+  %x2 = getelementptr i8, ptr %x, i64 2
+  %x4 = getelementptr i8, ptr %x, i64 4
+  store i32 %0, ptr %x
+  store i32 %1, ptr %x2
+  store i32 %0, ptr %x4
+  %a = load i32, ptr %x2
+  store volatile i32 %a, ptr %2
+  store i32 %0, ptr %y
+  %b = load i7, ptr %y
+  store volatile i7 %b, ptr %2
+  ret void
+}
+
+; These uses keep the slot: a call, volatile, an unknown offset, out of bounds.
+; CHECK-LABEL: @keep
+; CHECK-COUNT-4: alloca
+define void @keep(i64 %0) {
+  %a = alloca i32
+  %b = alloca i32
+  %c = alloca [4 x i32]
+  %d = alloca i32
+  call void @use(ptr %a)
+  store volatile i32 0, ptr %b
+  %p = getelementptr i32, ptr %c, i64 %0
+  store i32 0, ptr %p
+  %q = getelementptr i8, ptr %d, i64 2
+  store i32 0, ptr %q
+  ret void
+}
+
+; A struct is loaded and stored by fields, also a nested one. The elements of
+; the vector in the result are written one by one.
+; CHECK-LABEL: @structs
+; CHECK-NEXT:  [[N:%.*]] = extractvalue { <2 x float>, { float, i32 } } %0, 1
+; CHECK-NEXT:  [[F:%.*]] = extractvalue { float, i32 } [[N]], 0
+; CHECK-NEXT:  [[V:%.*]] = insertelement <2 x float> undef, float %1, i64 0
+; CHECK-NEXT:  [[W:%.*]] = insertelement <2 x float> [[V]], float [[F]], i64 1
+; CHECK-NEXT:  [[R:%.*]] = insertvalue { <2 x float>, float } poison, <2 x float> [[W]], 0
+; CHECK-NEXT:  [[S:%.*]] = insertvalue { <2 x float>, float } [[R]], float [[F]], 1
+; CHECK-NEXT:  ret { <2 x float>, float } [[S]]
+define { <2 x float>, float } @structs({ <2 x float>, { float, i32 } } %0, float %1) {
+  %x = alloca { <2 x float>, { float, i32 } }, align 8
+  %y = alloca [4 x float], align 4
+  store { <2 x float>, { float, i32 } } %0, ptr %x, align 8
+  %x1 = getelementptr i8, ptr %x, i64 8
+  %f = load float, ptr %x1, align 8
+  %y1 = getelementptr i8, ptr %y, i64 4
+  %y2 = getelementptr i8, ptr %y, i64 8
+  store float %1, ptr %y, align 4
+  store float %f, ptr %y1, align 4
+  store float %f, ptr %y2, align 4
+  %r = load { <2 x float>, float }, ptr %y, align 4
+  ret { <2 x float>, float } %r
+}
+
+; CHECK-LABEL: @elements
+; CHECK-NEXT:  [[E:%.*]] = extractelement <4 x i16> %0, i64 3
+; CHECK-NEXT:  ret i16 [[E]]
+define i16 @elements(<4 x i16> %0) {
+  %x = alloca <4 x i16>, align 8
+  store <4 x i16> %0, ptr %x, align 8
+  %x3 = getelementptr i8, ptr %x, i64 6
+  %e = load i16, ptr %x3, align 2
+  ret i16 %e
+}
+
+; The fields share the slot with an integer.
+; CHECK-LABEL: @fields_of_integer
+; CHECK-NEXT:  [[L:%.*]] = trunc i64 %0 to i32
+; CHECK-NEXT:  insertvalue { i32, i32 } poison, i32 [[L]], 0
+; CHECK-NEXT:  [[S:%.*]] = lshr i64 %0, 32
+; CHECK-NEXT:  trunc i64 [[S]] to i32
+define { i32, i32 } @fields_of_integer(i64 %0) {
+  %x = alloca i64, align 8
+  store i64 %0, ptr %x, align 8
+  %v = load { i32, i32 }, ptr %x, align 8
+  ret { i32, i32 } %v
+}
+
+; Between two elements, of another type, an element that does not start at a
+; byte in the vector, and a vector that memset writes.
+; CHECK-LABEL: @not_elements
+; CHECK-COUNT-4: = alloca
+define void @not_elements(<8 x i16> %0, <2 x i31> %1, ptr %2) {
+  %x = alloca <8 x i16>, align 8
+  %y = alloca <8 x i16>, align 8
+  %z = alloca <2 x i31>, align 8
+  store <8 x i16> %0, ptr %x, align 8
+  store <8 x i16> %0, ptr %y, align 8
+  store <2 x i31> %1, ptr %z, align 8
+  %x3 = getelementptr i8, ptr %x, i64 3
+  %e = load i16, ptr %x3, align 1
+  %f = load i8, ptr %y, align 1
+  %g = load i31, ptr %z, align 8
+  store volatile i16 %e, ptr %2
+  store volatile i8 %f, ptr %2
+  store volatile i31 %g, ptr %2
+  %w = alloca <4 x i32>, align 8
+  call void @llvm.memset.p0.i64(ptr %w, i8 1, i64 16, i1 false)
+  store i32 5, ptr %w, align 8
+  %v = load <4 x i32>, ptr %w, align 8
+  store volatile <4 x i32> %v, ptr %2
+  ret void
+}
+
+; std::min of two slots: both are loaded, then neither is needed.
+; CHECK-LABEL: @select_of_slots
+; CHECK-NEXT:  [[C:%.*]] = icmp slt i32 %0, %1
+; CHECK-NEXT:  [[V:%.*]] = select i1 [[C]], i32 %0, i32 %1
+; CHECK-NEXT:  [[W:%.*]] = select i1 [[C]], i32 %0, i32 %1
+; CHECK-NEXT:  [[S:%.*]] = add i32 [[V]], [[W]]
+; CHECK-NEXT:  ret i32 [[S]]
+define i32 @select_of_slots(i32 %0, i32 %1) {
+  %x = alloca i32
+  %y = alloca [2 x i32]
+  %y1 = getelementptr i8, ptr %y, i64 4
+  store i32 %0, ptr %x
+  store i32 %1, ptr %y1
+  %c = icmp slt i32 %0, %1
+  %p = select i1 %c, ptr %x, ptr %y1
+  %v = load i32, ptr %p, !range !0
+  %w = load i32, ptr %p, align 16
+  %s = add i32 %v, %w
+  ret i32 %s
+}
+!0 = !{i32 0, i32 9}
+
+; The slots stay, so do the loads, without what holds for the selected one only.
+; CHECK-LABEL: @select_of_kept_slots
+; CHECK:       load i32, ptr %{{.*}}, align 4{{$}}
+; CHECK-NEXT:  load i32, ptr %{{.*}}, align 8{{$}}
+; CHECK-NEXT:  select i1 %0, i32
+define i32 @select_of_kept_slots(i1 %0) {
+  %x = alloca i32, align 4
+  %y = alloca i32, align 8
+  call void @escape(ptr %x, ptr %y)
+  %p = select i1 %0, ptr %x, ptr %y
+  %v = load i32, ptr %p, align 16, !range !0
+  ret i32 %v
+}
+declare void @escape(ptr, ptr)
+
+; The first load may be of more than what follows %y1, the second is volatile, the
+; next two may be of an invalid address and the last one is stored to.
+; CHECK-LABEL: @select_stays
+; CHECK:       [[P:%.*]] = select
+; CHECK-NEXT:  load i64, ptr [[P]]
+; CHECK:       [[P:%.*]] = select
+; CHECK-NEXT:  load volatile i32, ptr [[P]]
+; CHECK:       [[P:%.*]] = select
+; CHECK-NEXT:  load i32, ptr [[P]]
+; CHECK-NEXT:  [[P:%.*]] = select
+; CHECK-NEXT:  load i32, ptr [[P]]
+; CHECK:       [[P:%.*]] = select
+; CHECK-NEXT:  store i32 1, ptr [[P]]
+define i64 @select_stays(i1 %0, ptr %1) {
+  %x = alloca i64
+  %y = alloca i64
+  %y1 = getelementptr i8, ptr %y, i64 4
+  store i64 1, ptr %x
+  store i64 2, ptr %y
+  %p = select i1 %0, ptr %x, ptr %y1
+  %v = load i64, ptr %p
+  %a = alloca i32
+  store i32 1, ptr %a
+  %b = alloca i32
+  store i32 1, ptr %b
+  %q = select i1 %0, ptr %a, ptr %b
+  %w = load volatile i32, ptr %q
+  %c = alloca i32
+  store i32 1, ptr %c
+  %r = select i1 %0, ptr %c, ptr %1
+  %z = load i32, ptr %r
+  %r2 = select i1 %0, ptr %1, ptr %c
+  %z2 = load i32, ptr %r2
+  %d = alloca i32
+  %s = select i1 %0, ptr %d, ptr %d
+  store i32 1, ptr %s
+  %e = load volatile i32, ptr %d
+  ret i64 %v
+}
+
+; Only the first bytes are accessed, but the address is known elsewhere.
+; CHECK-LABEL: @address_stored
+; CHECK:       [[A:%.*]] = alloca i32
+; CHECK-NEXT:  [[B:%.*]] = alloca [4 x i32]
+; CHECK:       store ptr [[A]], ptr @g
+; CHECK:       store ptr [[B]], ptr @g
+; CHECK:       load i32, ptr [[A]]
+define i32 @address_stored(i32 %0) {
+  %a = alloca i32
+  %b = alloca [4 x i32]
+  store i32 %0, ptr %a
+  store ptr %a, ptr @g
+  %b2 = getelementptr i8, ptr %b, i64 8
+  store i32 %0, ptr %b2
+  store ptr %b, ptr @g
+  call void @f()
+  %v = load i32, ptr %a
+  %w = load i32, ptr %b2
+  %r = add i32 %v, %w
+  ret i32 %r
+}
+
+; The slices are not found in the order of their offsets.
+; CHECK-LABEL: @parts_backwards
+; CHECK-NEXT:  sub i32 %1, %0
+define i32 @parts_backwards(i32 %0, i32 %1) {
+  %a = alloca [3 x i32]
+  %p = getelementptr i8, ptr %a, i64 8
+  %q = getelementptr i8, ptr %a, i64 4
+  store i32 %0, ptr %q
+  store i32 %1, ptr %p
+  %v = load i32, ptr %p
+  %w = load i32, ptr %q
+  %r = sub i32 %v, %w
+  ret i32 %r
+}
+
+; CHECK-LABEL: @copy_within
+; CHECK-NEXT:  [[A:%.*]] = alloca [4 x i32]
+; CHECK-NEXT:  [[P:%.*]] = getelementptr i8, ptr [[A]], i64 8
+; CHECK:       call void @llvm.memcpy.p0.p0.i64(ptr [[A]], ptr [[P]], i64 4, i1 false)
+define i32 @copy_within(i32 %0) {
+  %a = alloca [4 x i32]
+  %p = getelementptr i8, ptr %a, i64 8
+  store i32 %0, ptr %p
+  call void @llvm.memcpy.p0.p0.i64(ptr %a, ptr %p, i64 4, i1 false)
+  %v = load i32, ptr %a
+  ret i32 %v
+}
+
+; Each field gets a phi, not the struct.
+; CHECK-LABEL: @struct_phi
+; CHECK:       phi i64
+; CHECK-NEXT:  phi i64
+define i64 @struct_phi(i1 %0, { i64, i64 } %1, { i64, i64 } %2) {
+  %a = alloca { i64, i64 }
+  store { i64, i64 } %1, ptr %a
+  br i1 %0, label %t, label %e
+t:
+  store { i64, i64 } %2, ptr %a
+  br label %e
+e:
+  %v = load { i64, i64 }, ptr %a
+  %r = extractvalue { i64, i64 } %v, 1
+  ret i64 %r
+}
+
+; As an i64, %0 would be poison as a whole if one of its elements is.
+; CHECK-LABEL: @part_of_vector
+; CHECK-NOT:   freeze
+; CHECK:       ret
+define <2 x i32> @part_of_vector(<4 x i16> %0, i32 %1) {
+  %a = alloca i64
+  store <4 x i16> %0, ptr %a
+  %p = getelementptr i8, ptr %a, i64 4
+  store i32 %1, ptr %p
+  %v = load <2 x i32>, ptr %a
+  ret <2 x i32> %v
+}
+
+; Whoever reads the copy reads the constant.
+; CHECK-LABEL: @copied_constant
+; CHECK-NEXT:    [[P:%.*]] = getelementptr i8, ptr @table, i64 %0
+; CHECK-NEXT:    [[A:%.*]] = load i32, ptr [[P]], align 4
+; CHECK-NEXT:    call void @read(ptr @table)
+; CHECK-NEXT:    call void @llvm.memcpy.p0.p0.i64(ptr %1, ptr @table, i64 16, i1 false)
+; CHECK-NEXT:    [[Q:%.*]] = getelementptr i8, ptr @text, i64 %0
+; CHECK-NEXT:    [[B:%.*]] = load i32, ptr [[Q]], align 1
+; CHECK-NEXT:    [[C:%.*]] = call i32 @strcmp(ptr @text, ptr %1)
+; CHECK-NEXT:    call void @values(i32 [[A]], i32 [[B]], i32 [[C]])
+@table = internal constant [4 x i32] [i32 1, i32 2, i32 3, i32 4], align 4
+@text = internal constant [8 x i8] c"example\00", align 1
+@variable = global [8 x i8] zeroinitializer
+declare void @read(ptr captures(none)) memory(read)
+declare void @writes(ptr captures(none))
+declare void @keeps(ptr) memory(read)
+declare ptr @strcpy(ptr, ptr)
+declare i32 @strcmp(ptr, ptr) memory(read)
+declare void @values(i32, i32, i32)
+define void @copied_constant(i64 %0, ptr %1) {
+  %a = alloca [4 x i32], align 4
+  %b = alloca [8 x i8], align 4
+  call void @llvm.lifetime.start.p0(ptr %a)
+  call void @llvm.memcpy.p0.p0.i64(ptr %a, ptr @table, i64 16, i1 false)
+  %p = getelementptr i8, ptr %a, i64 %0
+  %v = load i32, ptr %p, align 4
+  call void @read(ptr %a)
+  call void @llvm.memcpy.p0.p0.i64(ptr %1, ptr %a, i64 16, i1 false)
+  %c = call ptr @strcpy(ptr %b, ptr @text)
+  %q = getelementptr i8, ptr %c, i64 %0
+  %w = load i32, ptr %q, align 4
+  %r = call i32 @strcmp(ptr %b, ptr %1)
+  call void @values(i32 %v, i32 %w, i32 %r)
+  ret void
+}
+
+; The constant is less aligned than the slot.
+; CHECK-LABEL: @copied_by_memmove
+; CHECK-NEXT:    call void @llvm.memcpy.p0.p0.i64(ptr align 8 %0, ptr align 4 @table, i64 16, i1 false)
+; CHECK-NEXT:    call void @llvm.memmove.p0.p0.i64(ptr align 2 %0, ptr align 2 @table, i64 16, i1 false)
+; CHECK-NEXT:    ret void
+define void @copied_by_memmove(ptr %0) {
+  %a = alloca [4 x i32], align 16
+  call void @llvm.memmove.p0.p0.i64(ptr align 16 %a, ptr align 4 @table, i64 16, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %0, ptr align 16 %a, i64 16, i1 false)
+  call void @llvm.memmove.p0.p0.i64(ptr align 2 %0, ptr align 2 %a, i64 16, i1 false)
+  ret void
+}
+
+; Of these, the first is too large, the second and the seventh need a larger
+; alignment, and the constant of the third can change. Others are written twice, kept,
+; written by a call, or have a volatile access.
+; CHECK-LABEL: @not_the_constant
+; CHECK-COUNT-8: = alloca
+; CHECK-COUNT-3: call void @read(ptr %{{[0-9]+}})
+; CHECK:         load i8, ptr %
+; CHECK:         call void @keeps(ptr %{{[0-9]+}})
+; CHECK:         call void @writes(ptr %{{[0-9]+}})
+; CHECK:         call i32 @strcmp(ptr align 8 captures(none) %{{[0-9]+}}
+; CHECK:         call void @llvm.memcpy.p0.p0.i64(ptr @variable, ptr %{{[0-9]+}}, i64 8, i1 true)
+define i8 @not_the_constant(i64 %0) {
+  %a = alloca [9 x i8]
+  %b = alloca [8 x i8], align 8
+  %c = alloca [8 x i8]
+  %d = alloca [8 x i8]
+  %e = alloca [8 x i8]
+  %f = alloca [8 x i8]
+  %g = alloca [8 x i8], align 8
+  %h = alloca [8 x i8]
+  %copy = call ptr @strcpy(ptr %a, ptr @text)
+  call void @llvm.memcpy.p0.p0.i64(ptr %b, ptr @text, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %c, ptr @variable, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr @text, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %d, ptr @table, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %e, ptr @text, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %f, ptr @text, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %g, ptr @text, i64 8, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %h, ptr @text, i64 8, i1 false)
+  call void @read(ptr %a)
+  call void @read(ptr %b)
+  call void @read(ptr %c)
+  %p = getelementptr i8, ptr %d, i64 %0
+  %v = load i8, ptr %p
+  call void @keeps(ptr %e)
+  call void @writes(ptr %f)
+  %r = call i32 @strcmp(ptr align 8 captures(none) %g, ptr @variable)
+  call void @values(i32 %r, i32 0, i32 0)
+  call void @llvm.memcpy.p0.p0.i64(ptr @variable, ptr %h, i64 8, i1 true)
+  ret i8 %v
+}

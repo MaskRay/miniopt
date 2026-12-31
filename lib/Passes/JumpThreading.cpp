@@ -1,0 +1,252 @@
+//===- JumpThreading.cpp - Skip branches that a predecessor decides -------===//
+#include "Passes/Passes.h"
+#include "Passes/Simplify.h"
+#include <algorithm>
+
+namespace miniopt {
+constexpr uint32_t none = ~0u;
+
+// Whether `v` is a constant, or another block than `b` branches on it.
+bool JumpThreading::mayBeKnown(const Func &f, BlockId b, OpId v) const {
+  if (isConstant(f[v].opc))
+    return true;
+  for (UseRef u : f.uses(v))
+    if (f[u.user].opc == Opcode::CondBr && f[u.user].block != b)
+      return true;
+  return false;
+}
+
+// The value of `v` on the edge from `p` to `b` if a branch on it decides
+// that, or v.
+OpId JumpThreading::lookUp(Func &f, BlockId b, OpId v, BlockId p) const {
+  if (isConstant(f[v].opc))
+    return v;
+  for (UseRef u : f.uses(v)) {
+    BlockId q = f[u.user].block;
+    if (f[u.user].opc != Opcode::CondBr || f.succs(q)[0] == f.succs(q)[1])
+      continue;
+    for (uint32_t i = 0; i != 2; ++i) {
+      BlockId s = f.succs(q)[i];
+      // A copy of this round has no number, and s does not dominate p anymore if
+      // it has a copy.
+      if (q == p ? s == b
+                 : f.numPreds(s) == 1 && uint32_t(p) < dt.number.size() && uint32_t(s) < dt.number.size() &&
+                       !is_threaded[s] && dt.dominates(dt.number[s], dt.number[p]))
+        return getInt(f, f[v].type, !i);
+    }
+  }
+  return v;
+}
+
+// Whether `v` depends on a phi of `b`, or on a value from above, that some
+// predecessor may know.
+bool JumpThreading::mayFold(const Func &f, BlockId b, OpId v, unsigned depth) const {
+  if (f[v].block != b)
+    return !isConstant(f[v].opc) && mayBeKnown(f, b, v);
+  OperandRange vs = f.operands(v);
+  if (f[v].opc == Opcode::Phi)
+    return std::ranges::any_of(vs, [&](OpId o) { return mayBeKnown(f, b, o); });
+  return depth && isArithmetic(f[v].opc) &&
+         std::ranges::any_of(vs, [&](OpId o) { return mayFold(f, b, o, depth - 1); });
+}
+
+// The value of `v` at the end of `b` after predecessor `i`, or v if that is
+// not known.
+OpId JumpThreading::evaluate(Func &f, BlockId b, OpId v, uint32_t i, unsigned depth) {
+  const Op def = f[v];
+  if (def.block != b)
+    return lookUp(f, b, v, f.preds(b)[i]);
+  if (def.opc == Opcode::Phi)
+    return lookUp(f, b, f.operand(v, i), f.preds(b)[i]);
+  if (!depth || !isArithmetic(def.opc))
+    return v;
+  OpId known[3];
+  uint32_t num = def.numOperands();
+  assert(num <= std::size(known));
+  bool changed = false;
+  for (uint32_t j = 0; j != num; ++j) {
+    known[j] = evaluate(f, b, f.operand(v, j), i, depth - 1);
+    changed |= known[j] != f.operand(v, j);
+  }
+  if (!changed)
+    return v;
+  OpId trial = f.create(def.opc, def.type, def.flags, {known, num}, def.extra);
+  f.insertBefore(f.last(b), trial);
+  OpId result = simplify(f, m, trial);
+  f.erase(trial);
+  return result == OpId::None ? v : result;
+}
+
+// Fills live_outs. Returns whether `b` may be copied.
+bool JumpThreading::collect(const Func &f, BlockId b) {
+  uint32_t size = 0;
+  live_outs.clear();
+  for (OpId op : f.ops(b)) {
+    const Op &def = f[op];
+    if (def.opc == Opcode::LandingPad || def.opc == Opcode::Alloca ||
+        (def.opc == Opcode::Call && m.calls[def.extra].no_duplicate))
+      return false;
+    if (def.opc != Opcode::Phi && op != f.last(b))
+      size += def.opc == Opcode::Call ? 1 + def.numOperands() : 1;
+    for (UseRef u : f.uses(op))
+      if (blockOfUse(f, u) != b) {
+        live_outs.push(temp, op);
+        break;
+      }
+  }
+  return size <= max_size;
+}
+
+// Copies `b` for the predecessors that lead to successor `way`.
+void JumpThreading::copyFor(Func &f, BlockId b, uint32_t way) {
+  BlockId to = f.addBlock(), s = f.succs(b)[way];
+  is_header.push(temp, false);
+  OpId t = f.last(b), br = f.appendBr(to, f.attachments[t].loc, s);
+  Vec<Edge> preds;
+  for (uint32_t i = 0; i != ways.size(); ++i)
+    if (ways[i] == way)
+      preds.push(temp, f.predEdge(b, i));
+  f.setPreds(to, preds);
+
+  auto copy_records = [&](uint32_t list) {
+    f.copyRecords(f, list, f.prev(br), to, [&](OpId v) { return getCopy(f, b, v); });
+  };
+  bool seen_non_phi = false;
+  for (OpId op : f.ops(b)) {
+    if (f[op].opc != Opcode::Phi && !std::exchange(seen_non_phi, true))
+      copy_records(f.recordsAt(b));
+    if (op == t)
+      break;
+    const Op def = f[op];
+    operands.clear();
+    if (def.opc == Opcode::Phi) {
+      for (uint32_t i = 0; i != ways.size(); ++i)
+        if (ways[i] == way)
+          operands.push(temp, f.operand(op, i));
+      if (isConstant(f[operands[0]].opc) && std::ranges::count(operands, operands[0]) == operands.size()) {
+        copies[op] = operands[0];
+        continue;
+      }
+    } else {
+      for (OpId v : f.operands(op))
+        operands.push(temp, getCopy(f, b, v));
+    }
+    OpId copy = f.create(def.opc, def.type, def.flags, operands, def.extra);
+    f.attachments[copy] = f.attachments[op];
+    f.insertBefore(br, copy);
+    copies[op] = copy;
+    if (def.opc == Opcode::Phi)
+      continue;
+    ++stats.threading_copied;
+    OpId v = simplify(f, m, copy);
+    if (v == OpId::None) {
+      copy_records(f.recordsAfter(op));
+      continue;
+    }
+    // The repair of another block has to find each use of its values.
+    if (!isConstant(f[v].opc) && f[v].block != to) {
+      operands.assign(temp, preds.size(), v);
+      v = f.create(Opcode::Phi, def.type, 0, operands);
+      f.insertBefore(f.first(to), v);
+    }
+    copies[op] = v;
+    if (isRemovable(m, f[copy]))
+      f.erase(copy);
+    copy_records(f.recordsAfter(op));
+  }
+
+  f.addPred(s, {to, 0}, f.predIndex(b, way), [&](OpId v) { return getCopy(f, b, v); });
+  copy_blocks.push(temp, to);
+  for (OpId v : live_outs)
+    values.push(temp, copies[v]);
+}
+
+// Leaves the uses of the values of `b` in other blocks to repairUses().
+bool JumpThreading::thread(Func &f, BlockId b) {
+  OpId t = f.last(b);
+  // A second way into a loop would make it irreducible.
+  if ((f[t].opc != Opcode::CondBr && f[t].opc != Opcode::Switch) || is_header[b])
+    return false;
+  OpId cond = f.operand(t, 0);
+  if (!mayFold(f, b, cond, 4) || !collect(f, b))
+    return false;
+  ways.clear();
+  for (uint32_t i = 0; i != f.numPreds(b); ++i) {
+    OpId v = evaluate(f, b, cond, i, 4);
+    uint32_t way = f[v].opc == Opcode::ConstInt ? takenSucc(f, t, v) : none;
+    ways.push(temp, way != none && !is_header[f.succs(b)[way]] ? way : none);
+  }
+  uint32_t num_copies = 0;
+  for (uint32_t way = 0; way != f.numSuccs(b); ++way)
+    if (contains(ways, way)) {
+      copyFor(f, b, way);
+      ++num_copies;
+    }
+  if (!num_copies)
+    return false;
+  for (uint32_t i = ways.size(); i--;)
+    if (ways[i] != none) {
+      f.removePred(b, i);
+      ++stats.threaded;
+    }
+  copy_blocks.push(temp, b);
+  for (OpId v : live_outs)
+    values.push(temp, v);
+  threaded.push(temp, {copy_blocks.size(), live_outs.size()});
+  is_threaded[b] = true;
+  return true;
+}
+
+void JumpThreading::repairUses(Func &f) {
+  repair.init(f);
+  uint32_t first_block = 0, first_value = 0;
+  Vec<BlockId> blocks;
+  Vec<OpId> defs;
+  for (Threaded t : threaded) {
+    uint32_t num_blocks = t.blocks_end - first_block;
+    auto is_reachable = [&](uint32_t i) { return dt.number[copy_blocks[first_block + i]] != DomTree::none; };
+    blocks.clear();
+    for (uint32_t i = 0; i != num_blocks; ++i)
+      if (is_reachable(i))
+        blocks.push(temp, copy_blocks[first_block + i]);
+    repair.setBlocks(blocks);
+    for (uint32_t l = 0; l != t.num_live_outs && !blocks.empty(); ++l) {
+      defs.clear();
+      for (uint32_t i = 0; i != num_blocks; ++i)
+        if (is_reachable(i))
+          defs.push(temp, values[first_value + i * t.num_live_outs + l]);
+      repair.repair(f, values[first_value + (num_blocks - 1) * t.num_live_outs + l], defs);
+    }
+    first_block = t.blocks_end;
+    first_value += num_blocks * t.num_live_outs;
+  }
+}
+
+bool JumpThreading::run(Func &f) {
+  bool any = false;
+  for (;;) {
+    dt.require(f);
+    is_header.assign(temp, f.numBlocks(), false);
+    is_threaded.assign(temp, f.numBlocks(), false);
+    for (uint32_t i = 0; i != dt.rpo.size(); ++i)
+      for (BlockId s : f.succs(dt.rpo[i]))
+        if (dt.number[s] <= i)
+          is_header[s] = true;
+    copies.assign(temp, f.numOps(), OpId::None);
+    threaded.clear();
+    copy_blocks.clear();
+    values.clear();
+    for (BlockId b : dt.rpo)
+      thread(f, b);
+    if (threaded.empty())
+      break;
+    any = true;
+    dt.compute(f);
+    removeUnreachable(f, dt.rpo);
+    repairUses(f);
+  }
+  if (any)
+    f.removeDead(m);
+  return any;
+}
+} // namespace miniopt

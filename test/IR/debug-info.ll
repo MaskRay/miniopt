@@ -1,0 +1,420 @@
+; Debug info must not change the code, and follows the values.
+; RUN: llvm-as %s -o %t.1 && opt -discard-value-names %t.1 -o %t.bc
+; RUN: miniopt -verify -passes=simplifycfg %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefixes=CHECK,CFG
+; RUN: miniopt -verify -passes=sroa %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=SROA
+; RUN: miniopt -verify -passes=instcombine %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=IC
+; RUN: miniopt -verify -passes=loop-rotate %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=ROTATE
+; RUN: miniopt -verify -passes=loop-unroll,instcombine %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=UNROLL
+; RUN: miniopt -verify -passes=jump-threading %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=THREAD
+; RUN: miniopt -verify -passes=indvar-widen %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=WIDEN
+; RUN: miniopt -verify -passes=inline %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=INLINE
+; RUN: miniopt -verify -passes=tail-recursion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=TAIL
+
+; Metadata that has only the locations of the loop keeps no empty block.
+; CHECK-LABEL: @loop_locations(
+; CHECK:         br i1 %{{.*}}, label %[[H:.*]], label %{{.*}}
+; CHECK-NOT:     br label
+; CHECK:         ret void
+define void @loop_locations(i32 %n) !dbg !5 {
+entry:
+  br label %header
+header:
+  %i = phi i32 [ 0, %entry ], [ %next, %latch ]
+  %next = add i32 %i, 1
+  call void @use(i32 %i)
+  %c = icmp slt i32 %next, %n
+  br i1 %c, label %latch, label %exit
+latch:
+  br label %header, !dbg !6, !llvm.loop !7
+exit:
+  ret void
+}
+
+; The parameter is another value in each iteration.
+; TAIL-LABEL: @tail(
+; TAIL-NEXT:    br label %[[H:.*]]
+; TAIL:       [[H]]:
+; TAIL-NEXT:    %[[N:.*]] = phi i32
+; TAIL-NEXT:    #dbg_value(i32 %[[N]], !{{[0-9]+}}, !DIExpression(),
+; TAIL-NEXT:    call void @use(i32 %[[N]])
+; TAIL-NEXT:    add
+; TAIL-NEXT:    br label %[[H]], !dbg
+define void @tail(i32 %n) !dbg !78 {
+    #dbg_value(i32 %n, !80, !DIExpression(), !79)
+  call void @use(i32 %n)
+  %m = add i32 %n, 1
+  call void @tail(i32 %m), !dbg !79
+  ret void
+}
+
+; The address of a slot that is gone is not known, nor a part of an integer.
+; SROA-LABEL: @slots(
+; SROA-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; SROA-NEXT:    #dbg_value(ptr %3, !{{[0-9]+}}, !DIExpression(DW_OP_deref),
+; SROA-NEXT:    #dbg_value(i32 7, !{{[0-9]+}}, !DIExpression(),
+; SROA-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; SROA-NEXT:    #dbg_value(i32 %1, ![[V:[0-9]+]], !DIExpression(),
+; SROA:         #dbg_value(i32 1, ![[V]], !DIExpression(),
+; SROA:         %[[PHI:.*]] = phi i32
+; SROA-NEXT:    #dbg_value(i32 %[[PHI]], ![[V]], !DIExpression(),
+define i32 @slots(i1 %c, i32 %x, i64 %y, ptr %p) !dbg !20 {
+entry:
+  %v = alloca i32
+  %r = alloca ptr
+  %dead = alloca i32
+  %pair = alloca i64
+    #dbg_declare(ptr %v, !22, !DIExpression(), !21)
+    #dbg_declare(ptr %r, !23, !DIExpression(DW_OP_deref), !21)
+    #dbg_declare(ptr %dead, !24, !DIExpression(), !21)
+    #dbg_declare(ptr %pair, !25, !DIExpression(DW_OP_plus_uconst, 4), !21)
+    #dbg_value(ptr %v, !26, !DIExpression(), !21)
+  store ptr %p, ptr %r
+  store i32 7, ptr %dead
+  store i64 %y, ptr %pair
+  store i32 %x, ptr %v
+  br i1 %c, label %then, label %join
+then:
+  store i32 1, ptr %v
+  br label %join
+join:
+  %l = load i32, ptr %v
+  %q = load ptr, ptr %r
+  %z = load i64, ptr %pair
+  store i64 %z, ptr %q
+  ret i32 %l
+}
+
+; The variable t is in the bytes that stay in memory.
+; SROA-LABEL: @parts(
+; SROA-NEXT:    %[[SLOT:.*]] = alloca [8 x i8]
+; SROA-NEXT:    #dbg_declare(ptr %[[SLOT]], !{{[0-9]+}}, !DIExpression(),
+; SROA-NEXT:    #dbg_value(i32 poison, ![[S:[0-9]+]], !DIExpression(DW_OP_LLVM_fragment, 0, 64),
+; SROA-NEXT:    #dbg_value(i32 poison, ![[H:[0-9]+]], !DIExpression(),
+; SROA-NEXT:    #dbg_value(i32 poison, ![[I:[0-9]+]], !DIExpression(),
+; SROA-NEXT:    #dbg_value(i32 poison, ![[S]], !DIExpression(DW_OP_LLVM_fragment, 64, 64),
+; SROA-NEXT:    #dbg_value(i32 poison, ![[H]], !DIExpression(),
+; SROA-NEXT:    #dbg_value(i64 %0, ![[I]], !DIExpression(DW_OP_deref),
+; SROA-NEXT:    #dbg_value(i64 %0, ![[S]], !DIExpression(DW_OP_LLVM_fragment, 64, 64),
+; SROA-NEXT:    call void @llvm.memset
+; IC-LABEL: @parts(
+; IC:           #dbg_declare(ptr %{{.*}}, !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 16),
+define void @parts(i64 %x, i8 %b, ptr %out) !dbg !27 {
+  %s = alloca [24 x i8]
+  %second = getelementptr i8, ptr %s, i64 8
+  %third = getelementptr i8, ptr %s, i64 16
+    #dbg_declare(ptr %s, !29, !DIExpression(), !28)
+    #dbg_declare(ptr %s, !30, !DIExpression(DW_OP_plus_uconst, 16), !28)
+    #dbg_declare(ptr %s, !31, !DIExpression(DW_OP_plus_uconst, 8, DW_OP_deref), !28)
+    #dbg_declare(ptr %s, !32, !DIExpression(DW_OP_plus_uconst, 12), !28)
+  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 16, i1 false)
+  store i64 %x, ptr %second
+  call void @llvm.memset.p0.i64(ptr %third, i8 %b, i64 8, i1 false)
+  %l = load i64, ptr %third
+  store i64 %l, ptr %out
+  ret void
+}
+
+; w has more bits than its value, and the expression of u is not understood.
+; IC-LABEL: @salvage(
+; IC-NEXT:    #dbg_value(i32 %0, !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 5, DW_OP_stack_value),
+; IC-NEXT:    #dbg_value(i32 %0, !{{[0-9]+}}, !DIExpression(DW_OP_constu, 2, DW_OP_minus, DW_OP_stack_value),
+; IC-NEXT:    #dbg_value(ptr %2, !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 16, DW_OP_deref),
+; IC-NEXT:    #dbg_value(i64 %1, !{{[0-9]+}}, !DIExpression(),
+; IC-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; IC-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; IC-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; IC-NEXT:    call
+define void @salvage(i32 %x, i64 %y, ptr %p) !dbg !33 {
+  %a = add i32 %x, 5
+    #dbg_value(i32 %a, !35, !DIExpression(), !34)
+  %b = sub i32 %a, 7
+    #dbg_value(i32 %b, !36, !DIExpression(), !34)
+  %g = getelementptr [4 x i8], ptr %p, i64 4
+    #dbg_value(ptr %g, !37, !DIExpression(DW_OP_deref), !34)
+  %t = trunc i64 %y to i32
+    #dbg_value(i32 %t, !38, !DIExpression(), !34)
+  %m = mul i32 %x, %x
+    #dbg_value(i32 %m, !39, !DIExpression(), !34)
+    #dbg_value(i32 %x, !40, !DIExpression(), !34)
+    #dbg_value(i32 %x, !41, !DIExpression(DW_OP_constu, 2, DW_OP_mul, DW_OP_stack_value), !34)
+  call void @use(i32 0)
+  ret void
+}
+
+; CFG-LABEL: @merge(
+; CFG-NEXT:     call void @use(i32 1)
+; CFG-NEXT:     #dbg_value(i32 1, ![[V:[0-9]+]], !DIExpression(),
+; CFG-NEXT:     #dbg_value(i32 %0, ![[V]], !DIExpression(),
+; CFG-NEXT:     #dbg_label(
+; CFG-NEXT:     call void @use(i32 2)
+define void @merge(i32 %x) !dbg !42 {
+  call void @use(i32 1)
+    #dbg_value(i32 1, !44, !DIExpression(), !43)
+  br label %next
+next:
+    #dbg_value(i32 %x, !44, !DIExpression(), !43)
+    #dbg_label(!45, !43)
+  call void @use(i32 2)
+  ret void
+}
+
+; ROTATE-LABEL: @rotate(
+; ROTATE-NEXT:    #dbg_value(i32 0, ![[I:[0-9]+]], !DIExpression(),
+; ROTATE-NEXT:    #dbg_value(i32 0, ![[H:[0-9]+]], !DIExpression(),
+; ROTATE-NEXT:    %[[SQUARE:.*]] = mul
+; ROTATE-NEXT:    #dbg_value(i32 %[[SQUARE]], !{{[0-9]+}}, !DIExpression(),
+; ROTATE:         %[[PHI:.*]] = phi i32
+; ROTATE-NEXT:    #dbg_value(i32 %[[PHI]], ![[I]], !DIExpression(),
+; ROTATE-NEXT:    %[[HALF:.*]] = lshr i32 %[[PHI]], 1
+; ROTATE-NEXT:    #dbg_value(i32 %[[HALF]], ![[H]], !DIExpression(),
+; The exit has no phi for %quarter, and gets none for its record.
+; ROTATE:         add i32 %{{.*}}, 3
+; ROTATE:         %[[EXIT:.*]] = phi i32
+; ROTATE-NEXT:    #dbg_value(i32 %[[EXIT]], !{{[0-9]+}}, !DIExpression(),
+; ROTATE-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; ROTATE-NEXT:    call void @use(i32 9)
+define i32 @rotate(i32 %n) !dbg !46 {
+entry:
+  br label %header
+header:
+  %i = phi i32 [ 0, %entry ], [ %next, %body ]
+    #dbg_value(i32 %i, !48, !DIExpression(), !47)
+  %half = lshr i32 %i, 1
+    #dbg_value(i32 %half, !49, !DIExpression(), !47)
+  %quarter = lshr i32 %i, 2
+  %square = mul i32 %n, %n
+    #dbg_value(i32 %square, !50, !DIExpression(), !47)
+  %c = icmp ult i32 %half, %square
+  br i1 %c, label %body, label %exit
+body:
+  call void @use(i32 %quarter)
+  %next = add i32 %i, 3
+  br label %header
+exit:
+    #dbg_value(i32 %half, !51, !DIExpression(), !47)
+    #dbg_value(i32 %quarter, !52, !DIExpression(), !47)
+  call void @use(i32 9)
+  ret i32 %half
+}
+
+; UNROLL-LABEL: @unroll(
+; UNROLL:         #dbg_value(i32 0, ![[I:[0-9]+]], !DIExpression(),
+; UNROLL-NEXT:    #dbg_value(ptr %0, ![[Q:[0-9]+]], !DIExpression(),
+; UNROLL-NEXT:    call void @use(i32 0)
+; UNROLL-NEXT:    #dbg_value(i32 1, ![[N:[0-9]+]], !DIExpression(),
+; UNROLL:         #dbg_value(i32 1, ![[I]], !DIExpression(),
+; UNROLL-NEXT:    #dbg_value(ptr %0, ![[Q]], !DIExpression(DW_OP_plus_uconst, 4, DW_OP_stack_value),
+; UNROLL-NEXT:    call void @use(i32 1)
+; UNROLL-NEXT:    #dbg_value(i32 2, ![[N]], !DIExpression(),
+define void @unroll(ptr %p) !dbg !53 {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %loop ]
+    #dbg_value(i32 %i, !55, !DIExpression(), !54)
+  %ext = zext i32 %i to i64
+  %q = getelementptr [4 x i8], ptr %p, i64 %ext
+    #dbg_value(ptr %q, !57, !DIExpression(), !54)
+  call void @use(i32 %i)
+  %next = add i32 %i, 1
+    #dbg_value(i32 %next, !56, !DIExpression(), !54)
+  %c = icmp ult i32 %next, 2
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+
+; THREAD-LABEL: @thread(
+; THREAD:         #dbg_value(i32 6, ![[V:[0-9]+]], !DIExpression(),
+; THREAD-NEXT:    call void @use(i32 6)
+; THREAD-NEXT:    ret void
+; THREAD:         #dbg_value(i32 5, ![[V]], !DIExpression(),
+; THREAD-NEXT:    #dbg_value(i32 6, ![[W:[0-9]+]], !DIExpression(),
+; THREAD-NEXT:    call void @use(i32 6)
+; THREAD:         %[[X:.*]] = phi i32 [ %1,
+; THREAD-NEXT:    #dbg_value(i32 %[[X]], ![[V]], !DIExpression(),
+; THREAD-NEXT:    %[[SUM:.*]] = add i32 %[[X]], 1
+; THREAD-NEXT:    #dbg_value(i32 %[[SUM]], ![[W]], !DIExpression(),
+define void @thread(i1 %c, i32 %x) !dbg !58 {
+entry:
+  br i1 %c, label %a, label %b
+a:
+  call void @use(i32 1)
+  br label %join
+b:
+  call void @use(i32 2)
+  br label %join
+join:
+  %k = phi i1 [ true, %a ], [ false, %b ]
+  %v = phi i32 [ 5, %a ], [ %x, %b ]
+    #dbg_value(i32 %v, !60, !DIExpression(), !59)
+  %w = add i32 %v, 1
+    #dbg_value(i32 %w, !61, !DIExpression(), !59)
+  call void @use(i32 %w)
+  br i1 %k, label %d, label %e
+d:
+    #dbg_value(i32 %w, !60, !DIExpression(), !59)
+  call void @use(i32 %w)
+  ret void
+e:
+  call void @use(i32 3)
+  call void @use(i32 %w)
+  ret void
+}
+
+; WIDEN-LABEL: @widen(
+; WIDEN:         %[[I:.*]] = phi i64
+; WIDEN-NEXT:    #dbg_value(i64 %[[I]], !{{[0-9]+}}, !DIExpression(),
+define void @widen(ptr %p, i32 %n) !dbg !62 {
+entry:
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %entry ], [ %next, %loop ]
+    #dbg_value(i32 %i, !64, !DIExpression(), !63)
+  %ext = sext i32 %i to i64
+  %q = getelementptr i8, ptr %p, i64 %ext
+  store i8 0, ptr %q
+  %next = add nsw i32 %i, 1
+  %c = icmp slt i32 %next, %n
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+
+; The last record is not dominated by its value.
+; IC-LABEL: @callee(
+; IC:           #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; IC-NEXT:      ret i32
+define internal i32 @callee(i32 %x, i1 %c) !dbg !65 {
+    #dbg_value(i32 %x, !67, !DIExpression(), !66)
+  br i1 %c, label %a, label %b
+a:
+  %l = load i32, ptr @g
+    #dbg_value(i32 %l, !67, !DIExpression(), !66)
+  br label %b
+b:
+  %y = phi i32 [ %l, %a ], [ %x, %0 ]
+    #dbg_value(i32 %y, !68, !DIExpression(), !66)
+    #dbg_value(i32 %l, !69, !DIExpression(), !66)
+  ret i32 %y
+}
+
+define internal i32 @straight(i32 %x) !dbg !70 {
+  %y = add i32 %x, 1
+  ret i32 %y
+}
+
+; The blocks of the last call come first.
+; INLINE-LABEL: @inlined(
+; INLINE-NEXT:    #dbg_value(i32 %0, ![[X:[0-9]+]], !DIExpression(), ![[AT1:[0-9]+]])
+; INLINE:         %[[L:.*]] = load i32, ptr @g
+; INLINE-NEXT:    #dbg_value(i32 %[[L]], ![[X]], !DIExpression(), ![[AT2:[0-9]+]])
+; INLINE:         %[[PHI:.*]] = phi i32 [ %[[L]], %{{.*}} ]
+; INLINE-NEXT:    #dbg_value(i32 %[[PHI]], ![[Y:[0-9]+]], !DIExpression(), ![[AT2]])
+; INLINE-NEXT:    #dbg_value(i32 %[[L]], ![[LV:[0-9]+]], !DIExpression(), ![[AT2]])
+; INLINE:         #dbg_value(i32 %[[RESULT:.*]], !{{[0-9]+}}, !DIExpression(), ![[LOC:[0-9]+]])
+; INLINE-NEXT:    %[[SUM:.*]] = add i32 %0, 1
+; INLINE-NEXT:    #dbg_value(i32 %[[SUM]], !{{[0-9]+}}, !DIExpression(), ![[LOC]])
+; INLINE-NEXT:    #dbg_value(i32 %[[RESULT]], ![[X]], !DIExpression(), ![[AT2]])
+; INLINE:         %[[RESULT]] = phi i32 [ %0, %{{.*}} ]
+; INLINE-NEXT:    #dbg_value(i32 %[[RESULT]], ![[Y]], !DIExpression(), ![[AT1]])
+; INLINE-NEXT:    #dbg_value(i32 poison, ![[LV]], !DIExpression(), ![[AT1]])
+define i32 @inlined(i32 %a) !dbg !72 {
+  %r = call i32 @callee(i32 %a, i1 false), !dbg !73
+    #dbg_value(i32 %r, !74, !DIExpression(), !73)
+  %o = call i32 @straight(i32 %a), !dbg !73
+    #dbg_value(i32 %o, !75, !DIExpression(), !73)
+  %s = call i32 @callee(i32 %r, i1 true), !dbg !73
+  ret i32 %s
+}
+
+; Without a location, the call cannot be the place of an inlined variable.
+; INLINE-LABEL: @no_location(
+; INLINE-NOT:     #dbg_value
+; INLINE:       }
+; INLINE-DAG:   ![[AT1]] = !DILocation(line: 1, scope: !{{[0-9]+}}, inlinedAt: !{{[0-9]+}})
+; INLINE-DAG:   ![[AT2]] = !DILocation(line: 1, scope: !{{[0-9]+}}, inlinedAt: !{{[0-9]+}})
+; INLINE-DAG:   ![[LOC]] = !DILocation(line: 1, scope: !{{[0-9]+}})
+define i32 @no_location(i32 %a) {
+  %r = call i32 @callee(i32 %a, i1 false)
+  ret i32 %r
+}
+
+@g = global i32 0
+declare void @use(i32)
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+
+!llvm.dbg.cu = !{!0}
+!llvm.module.flags = !{!2}
+!0 = distinct !DICompileUnit(language: DW_LANG_C, file: !1, emissionKind: FullDebug)
+!1 = !DIFile(filename: "a.c", directory: "/")
+!2 = !{i32 2, !"Debug Info Version", i32 3}
+!3 = !DISubroutineType(types: !{})
+!4 = !DIBasicType(name: "int", size: 32, encoding: DW_ATE_signed)
+!5 = distinct !DISubprogram(name: "loop_locations", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!6 = !DILocation(line: 2, scope: !5)
+!7 = distinct !{!7, !6, !8}
+!8 = !DILocation(line: 3, scope: !5)
+!9 = !DICompositeType(tag: DW_TAG_structure_type, name: "S", file: !1, size: 128, elements: !{})
+!10 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!20 = distinct !DISubprogram(name: "slots", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!21 = !DILocation(line: 1, scope: !20)
+!22 = !DILocalVariable(name: "v", scope: !20, file: !1, line: 1, type: !4)
+!23 = !DILocalVariable(name: "r", scope: !20, file: !1, line: 1, type: !4)
+!24 = !DILocalVariable(name: "d", scope: !20, file: !1, line: 1, type: !4)
+!25 = !DILocalVariable(name: "h", scope: !20, file: !1, line: 1, type: !4)
+!26 = !DILocalVariable(name: "a", scope: !20, file: !1, line: 1, type: !10)
+!27 = distinct !DISubprogram(name: "parts", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!28 = !DILocation(line: 1, scope: !27)
+!29 = !DILocalVariable(name: "s", scope: !27, file: !1, line: 1, type: !9)
+!30 = !DILocalVariable(name: "t", scope: !27, file: !1, line: 1, type: !10)
+!31 = !DILocalVariable(name: "i", scope: !27, file: !1, line: 1, type: !4)
+!32 = !DILocalVariable(name: "h", scope: !27, file: !1, line: 1, type: !4)
+!33 = distinct !DISubprogram(name: "salvage", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!34 = !DILocation(line: 1, scope: !33)
+!35 = !DILocalVariable(name: "a", scope: !33, file: !1, line: 1, type: !4)
+!36 = !DILocalVariable(name: "b", scope: !33, file: !1, line: 1, type: !4)
+!37 = !DILocalVariable(name: "g", scope: !33, file: !1, line: 1, type: !4)
+!38 = !DILocalVariable(name: "t", scope: !33, file: !1, line: 1, type: !4)
+!39 = !DILocalVariable(name: "m", scope: !33, file: !1, line: 1, type: !4)
+!40 = !DILocalVariable(name: "w", scope: !33, file: !1, line: 1, type: !10)
+!41 = !DILocalVariable(name: "u", scope: !33, file: !1, line: 1, type: !4)
+!42 = distinct !DISubprogram(name: "merge", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!43 = !DILocation(line: 1, scope: !42)
+!44 = !DILocalVariable(name: "v", scope: !42, file: !1, line: 1, type: !4)
+!45 = !DILabel(scope: !42, name: "l", file: !1, line: 1)
+!46 = distinct !DISubprogram(name: "rotate", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!47 = !DILocation(line: 1, scope: !46)
+!48 = !DILocalVariable(name: "i", scope: !46, file: !1, line: 1, type: !4)
+!49 = !DILocalVariable(name: "h", scope: !46, file: !1, line: 1, type: !4)
+!50 = !DILocalVariable(name: "s", scope: !46, file: !1, line: 1, type: !4)
+!51 = !DILocalVariable(name: "e", scope: !46, file: !1, line: 1, type: !4)
+!52 = !DILocalVariable(name: "f", scope: !46, file: !1, line: 1, type: !4)
+!53 = distinct !DISubprogram(name: "unroll", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!54 = !DILocation(line: 1, scope: !53)
+!55 = !DILocalVariable(name: "i", scope: !53, file: !1, line: 1, type: !4)
+!56 = !DILocalVariable(name: "n", scope: !53, file: !1, line: 1, type: !4)
+!57 = !DILocalVariable(name: "q", scope: !53, file: !1, line: 1, type: !10)
+!58 = distinct !DISubprogram(name: "thread", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!59 = !DILocation(line: 1, scope: !58)
+!60 = !DILocalVariable(name: "v", scope: !58, file: !1, line: 1, type: !4)
+!61 = !DILocalVariable(name: "w", scope: !58, file: !1, line: 1, type: !4)
+!62 = distinct !DISubprogram(name: "widen", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!63 = !DILocation(line: 1, scope: !62)
+!64 = !DILocalVariable(name: "i", scope: !62, file: !1, line: 1, type: !4)
+!65 = distinct !DISubprogram(name: "callee", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!66 = !DILocation(line: 1, scope: !65)
+!67 = !DILocalVariable(name: "x", scope: !65, file: !1, line: 1, type: !4)
+!68 = !DILocalVariable(name: "y", scope: !65, file: !1, line: 1, type: !4)
+!69 = !DILocalVariable(name: "l", scope: !65, file: !1, line: 1, type: !4)
+!70 = distinct !DISubprogram(name: "straight", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!71 = !DILocation(line: 1, scope: !70)
+!72 = distinct !DISubprogram(name: "inlined", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!73 = !DILocation(line: 1, scope: !72)
+!74 = !DILocalVariable(name: "r", scope: !72, file: !1, line: 1, type: !4)
+!75 = !DILocalVariable(name: "o", scope: !72, file: !1, line: 1, type: !4)
+!76 = distinct !DISubprogram(name: "no_location", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!77 = !DILocation(line: 1, scope: !76)
+!78 = distinct !DISubprogram(name: "tail", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!79 = !DILocation(line: 1, scope: !78)
+!80 = !DILocalVariable(name: "n", scope: !78, file: !1, line: 1, type: !4)
