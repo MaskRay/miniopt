@@ -84,6 +84,15 @@ bool Verifier::checkBlock(BlockId b) {
       return fail("compared types differ", op);
     if (def.opc == Opcode::Select && (f[f.operand(op, 1)].type != def.type || f[f.operand(op, 2)].type != def.type))
       return fail("select types differ", op);
+    if (def.opc == Opcode::PtrToInt || def.opc == Opcode::IntToPtr || def.opc == Opcode::BitCast) {
+      TypeKind from = m.types[f[f.operand(op, 0)].type].kind, to = m.types[def.type].kind;
+      if (def.opc == Opcode::IntToPtr)
+        std::swap(from, to);
+      // Vectors, integers of more than 64 bits and pointers to other address spaces have kinds after Ptr.
+      if (def.opc == Opcode::BitCast ? (from == TypeKind::Ptr) != (to == TypeKind::Ptr)
+                                     : from < TypeKind::Ptr || (to != TypeKind::Int && to <= TypeKind::Ptr))
+        return fail("wrong types of a cast", op);
+    }
   }
   if (prev != f.last(b))
     return fail("broken list", b);
