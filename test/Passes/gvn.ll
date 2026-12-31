@@ -203,15 +203,36 @@ e:
   ret i32 %t
 }
 
-; A store of what is there already; a fact about one load is not kept.
+; A store of what is there already; a fact about one load is not kept. What the
+; first store writes was maybe there with another type.
 ; CHECK-LABEL: @stores
 ; CHECK-NEXT:  %2 = load ptr, ptr %0, align 8{{$}}
+; CHECK-NEXT:  store ptr %2, ptr %0, align 8
 ; CHECK-NEXT:  ret ptr %2
 define ptr @stores(ptr %0) {
   %v = load ptr, ptr %0, align 8, !nonnull !0
-  store ptr %v, ptr %0, align 8
   %w = load ptr, ptr %0, align 8
-  ret ptr %w
+  store ptr %w, ptr %0, align 8
+  store ptr %w, ptr %0, align 8
+  %x = load ptr, ptr %0, align 8
+  ret ptr %x
+}
+
+; A store of another type in between needs the memory to be written again, also
+; if it writes the same bits.
+; CHECK-LABEL: @type_changes
+; CHECK-NEXT:  store i32 1, ptr %0, align 4, !tbaa [[INT:![0-9]+]]
+; CHECK-NEXT:  store float 0.000000e+00, ptr %1, align 4, !tbaa [[FLOAT:![0-9]+]]
+; CHECK-NEXT:  store i32 1, ptr %0, align 4, !tbaa [[INT]]
+; CHECK-NEXT:  store i32 1, ptr %0, align 4, !tbaa [[FLOAT]]
+; CHECK-NEXT:  ret void
+define void @type_changes(ptr %0, ptr %1) {
+  store i32 1, ptr %0, !tbaa !1
+  store float 0.0, ptr %1, !tbaa !3
+  store i32 1, ptr %0, !tbaa !1
+  store i32 1, ptr %0, !tbaa !3
+  store i32 1, ptr %0, !tbaa !3
+  ret void
 }
 
 ; The slot loses its contents at the end of its lifetime.

@@ -400,16 +400,16 @@ bool GVN::visit(Func &f, OpId op, uint32_t &state) {
     return true;
   }
   if (def.opc == Opcode::Store && !(def.flags & Volatile)) {
-    // Whether the memory holds the value already.
-    uint32_t clobber = mssa.findClobber(state, aa.getRef(op));
-    const Entry &e = find(f, op, clobber, hash(f, op, clobber));
-    if (e.leader != OpId::None && dt.dominates(dt.number[f[e.leader].block], dt.number[def.block])) {
-      OpId value = f[e.leader].opc == Opcode::Store ? f.operand(e.leader, 0) : e.leader;
-      if (value == f.operand(op, 0)) {
-        f.erase(op);
-        ++stats.gvn.stores;
-        return true;
-      }
+    // Whether the last write is the same store. One of another type in between, or
+    // before it, changes the type of the memory.
+    MemoryRef ref = aa.getRef(op);
+    ref.tag = 0;
+    const uint32_t clobber = mssa.findClobber(state, ref);
+    if (clobber != MemorySSA::entry && !(clobber & MemorySSA::phi_bit) && f[OpId(clobber)].opc == Opcode::Store &&
+        std::ranges::equal(f.operands(OpId(clobber)), f.operands(op)) && f[OpId(clobber)].extra == def.extra) {
+      f.erase(op);
+      ++stats.gvn.stores;
+      return true;
     }
     state = uint32_t(op);
     findLeader(f, op, state);
