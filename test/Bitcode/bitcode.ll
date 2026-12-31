@@ -1,11 +1,9 @@
 ; What passes add to a module, and what they leave of it.
 ; RUN: llvm-as %s -o %t.1 && opt -discard-value-names %t.1 -o %t.bc
-; RUN: miniopt -verify -passes=inline,sroa,instcombine %t.bc -o %t.1.bc 2>&1 | FileCheck %s --check-prefix=REPORT --allow-empty
+; RUN: miniopt -verify -passes=inline,sroa,instcombine %t.bc -o %t.1.bc 2>&1 | count 0
 ; RUN: miniopt -threads=3 -passes=inline,sroa,instcombine %t.bc -o %t.2.bc && cmp %t.1.bc %t.2.bc
 ; RUN: opt -passes=verify -S %t.1.bc | FileCheck %s --implicit-check-not='define internal'
 ; RUN: not grep unused_name %t.1.bc
-
-; REPORT-NOT: {{.}}
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"

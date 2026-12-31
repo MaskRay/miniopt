@@ -1,11 +1,9 @@
 ; Types, scopes and TBAA nodes that name themselves end no search.
 ; RUN: llvm-as %s -o %t.bc
-; RUN: miniopt -verify -passes=inline,gvn %t.bc -o %t.1.bc 2>&1 | FileCheck %s --check-prefix=REPORT --allow-empty
+; RUN: miniopt -verify -passes=inline,gvn %t.bc -o %t.1.bc 2>&1 | count 0
 ; RUN: opt -passes=verify -S %t.1.bc | FileCheck %s
 ; RUN: sed 's/^;BAD//' %s | llvm-as -disable-verify -o %t.2.bc
-; RUN: miniopt -verify -passes=inline,gvn %t.2.bc -o /dev/null 2>&1 | FileCheck %s --check-prefix=REPORT --allow-empty
-
-; REPORT-NOT: {{.}}
+; RUN: miniopt -verify -passes=inline,gvn %t.2.bc -o /dev/null 2>&1 | count 0
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"

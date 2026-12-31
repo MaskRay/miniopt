@@ -1,9 +1,7 @@
 ; Every opcode, flag and kind of constant comes back unchanged.
 ; RUN: llvm-as %s -o %t.1 && opt -discard-value-names %t.1 -o %t.bc && llvm-dis < %t.bc > %t.1.ll
-; RUN: miniopt -verify %t.bc -o %t.2.bc 2>&1 | FileCheck %s --allow-empty && llvm-dis < %t.2.bc > %t.2.ll
+; RUN: miniopt -verify %t.bc -o %t.2.bc 2>&1 | count 0 && llvm-dis < %t.2.bc > %t.2.ll
 ; RUN: diff %t.1.ll %t.2.ll
-
-; CHECK-NOT: {{.}}
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
