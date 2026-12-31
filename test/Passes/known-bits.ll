@@ -152,7 +152,7 @@ define i32 @maybe_negative(i32 %0, i8 %1) {
   ret i32 %y
 }
 
-; A counter from 0 is not negative, nor is what is computed from it without overflow.
+; A counter that starts at 0 is not negative, nor is what is computed from it without signed wrap.
 ; CHECK-LABEL: @counter(
 ; CHECK-NOT:     {{ashr|sdiv|srem i32 .*, 7}}
 ; CHECK:         ret void
@@ -191,7 +191,8 @@ exit:
   ret void
 }
 
-; Counters that wrap, start at or step by any number, results that wrap, and one operand that may be negative.
+; The sign is not known if a counter may wrap or starts at or steps by an unknown number, if the result may wrap, or if
+; an operand may be negative.
 ; CHECK-LABEL: @signed_counters(
 ; CHECK-COUNT-9: ashr i32
 ; CHECK-NOT:     lshr

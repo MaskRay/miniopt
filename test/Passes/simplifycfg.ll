@@ -702,7 +702,7 @@ e:
 }
 !11 = !{!"branch_weights", i32 1, i32 9}
 
-; A select waits for a condition that a branch predicts.
+; A branch that goes one way in more than 99 % of the cases does not become a select.
 ; CHECK-LABEL: @predicted(
 ; CHECK-NEXT:    br i1 %0, {{.*}}, !prof
 ; CHECK:         phi i32

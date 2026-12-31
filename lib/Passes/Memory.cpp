@@ -188,7 +188,7 @@ bool AliasAnalysis::mayAlias(const MemoryRef &a, const MemoryRef &b) const {
     offset_b += base_b.offset;
   }
   if (same_anchor) {
-    // Programs access a struct as another one with the same fields: types do not count if the overlap is known.
+    // Do not use TBAA if both sizes are known: programs access a struct as another struct with the same fields.
     if (a.size && b.size)
       return int64_t(offset_a) >= int64_t(offset_b) ? offset_a - offset_b < b.size : offset_b - offset_a < a.size;
   } else if (isBehind(a, b) || isBehind(b, a)) {
@@ -196,7 +196,7 @@ bool AliasAnalysis::mayAlias(const MemoryRef &a, const MemoryRef &b) const {
   } else if (!is_same(a.object, b.object)) {
     if (isIdentified(a.object) && isIdentified(b.object))
       return false;
-    // An argument is older than what this function creates, and different from a noalias one.
+    // An argument points neither to an object that this function creates nor to that of a noalias argument.
     auto is_no_arg = [&](OpId object, const Op &x) { return x.opc != Opcode::ConstSymbol && isIdentified(object); };
     if ((ob.opc == Opcode::Arg && is_no_arg(a.object, oa)) || (oa.opc == Opcode::Arg && is_no_arg(b.object, ob)))
       return false;

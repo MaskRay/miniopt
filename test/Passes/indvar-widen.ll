@@ -40,7 +40,7 @@ exit:
   ret i32 %j
 }
 
-; A shifted counter is wide, but not what is shifted by it.
+; A shl nsw of the counter is widened, but not a shl by the counter or one that may wrap.
 ; CHECK-LABEL: @shift
 ; CHECK:         [[N:%.*]] = sext i32 %1 to i64
 ; CHECK:         [[PHI:%.*]] = phi i64

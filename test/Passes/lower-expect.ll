@@ -5,7 +5,7 @@ declare i64 @llvm.expect.i64(i64, i64)
 declare i1 @llvm.expect.i1(i1, i1)
 declare i32 @llvm.expect.with.probability.i32(i32, i32, double)
 
-; 0 is not likely, and 7 is not if 5 is expected.
+; If 5 is expected, a comparison with 5 is likely true and one with 7 is likely false. sgt says nothing.
 ; CHECK-LABEL: @compared(
 ; CHECK-NEXT:    %[[C:.*]] = icmp ne i64 %0, 0
 ; CHECK-NEXT:    br i1 %[[C]], label %{{.*}}, label %{{.*}}, !prof ![[UNLIKELY:[0-9]+]]
@@ -58,7 +58,7 @@ exit:
   ret void
 }
 
-; !(%0 && %1 && %2) is not likely, so each of them is likely. The source says otherwise about %1.
+; !(%0 && %1 && %2) is expected to be false, so each operand is likely true, except %1, which has its own llvm.expect.
 ; CHECK-LABEL: @both(
 ; CHECK-NEXT:    br i1 %0, label %{{.*}}, label %{{.*}}, !prof ![[LIKELY]]
 ; CHECK:         br i1 %1, label %{{.*}}, label %{{.*}}, !prof ![[UNLIKELY]]
@@ -93,7 +93,7 @@ exit:
   ret void
 }
 
-; The first branch goes to the phi with what is expected.
+; The entry leads to the phi with the expected value -1, so its branch gets no probability.
 ; CHECK-LABEL: @minus_one(
 ; CHECK-NEXT:    br i1 %0, label %{{[0-9]+}}, label %{{[0-9]+}}{{$}}
 define i64 @minus_one(i1 %0, i32 %1) {

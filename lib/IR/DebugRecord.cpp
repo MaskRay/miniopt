@@ -26,7 +26,7 @@ bool DebugRecord::limitTo(uint64_t begin, uint64_t end) {
 void Func::appendRecords(RecordList list, OpId after, BlockId b) {
   bool is_start = after == OpId::None || op_pool[after].opc == Opcode::Phi;
   RecordList &to = is_start ? grownTo(*arena, records_at_start, b, {}) : grownTo(*arena, records_after_op, after, {});
-  // insertRecord() does not know the list.
+  // insertRecord() may have added records behind to.last.
   while (to.first != ~0u && record_links[to.last].next_in_place != ~0u)
     to.last = record_links[to.last].next_in_place;
   (to.first == ~0u ? to.first : record_links[to.last].next_in_place) = list.first;
@@ -98,7 +98,7 @@ uint32_t Func::findRecordAtEnd(const DebugRecord &r, BlockId b) const {
         found = i;
     return found != ~0u;
   };
-  // More ops are rare, and only the variable is lost.
+  // Stop after 500 ops. A longer search is rare, and stopping only loses the value of the variable.
   for (unsigned limit = 500; limit; b = preds(b)[0]) {
     for (OpId op = last(b); op != OpId::None && op_pool[op].opc != Opcode::Phi; op = prev(op))
       if (!--limit || find_last(recordsAfter(op)))
@@ -130,7 +130,7 @@ void Func::forgetRecords(BlockId from, BlockId to, bool is_erased) {
     for (OpId op : ops(from))
       fn(recordsAfter(op));
   };
-  // Without a record elsewhere, nothing says what the variable had before.
+  // The records of `from` go away. A variable without a record elsewhere needs none in `to`.
   if (is_erased)
     for_each_list([&](uint32_t list) {
       for (uint32_t i = list; i != ~0u; i = record_links[i].next_in_place)
@@ -164,7 +164,7 @@ void Func::forgetRecords(BlockId from, BlockId to, bool is_erased) {
         r.offset = 0;
         r.is_indirect = r.is_home = false;
       }
-      // In front of the others, which may change a part of the variable.
+      // Prepend the record, as the records of `to` may change a part of the variable.
       prependRecord(r, OpId::None, to);
     }
   });

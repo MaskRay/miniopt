@@ -110,7 +110,7 @@ define i32 @may_alias(ptr %0, ptr %1) {
   ret i32 %x
 }
 
-; Only one of the arguments is noalias. The global may be behind it.
+; Only %0 is noalias. %1 may point to @word.
 ; CHECK-LABEL: @noalias(
 ; CHECK:         %[[V:.*]] = load i32, ptr %1
 ; CHECK-NEXT:    store i32 1, ptr %0
@@ -288,7 +288,7 @@ define i32 @tbaa(ptr %0, ptr %1) {
   ret i32 %e
 }
 
-; The store writes the upper half of what the load reads, whatever the types say.
+; The store writes the upper half of what the load reads. TBAA does not count, as the overlap is known.
 ; CHECK-LABEL: @overlap
 ; CHECK-COUNT-2: load i32, ptr %0
 define i32 @overlap(ptr %0) {
@@ -1207,7 +1207,7 @@ define i32 @search_limit(ptr noalias %p, ptr noalias %a) {
 
 !12 = !{i32 0, i32 9}
 
-; What a select with null says about null is its condition, if the other value is not null.
+; icmp ne (select c, x, null), null => c, if x is not null
 ; CHECK-LABEL: @select_or_null
 ; CHECK:         br i1 %1, label
 ; CHECK:         [[N:%.*]] = xor i1 %1, true

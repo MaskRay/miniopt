@@ -303,7 +303,8 @@ class BitcodeExporter {
   void numberNodes(uint32_t first);
   void writeNodes(BitWriter &out);
   uint32_t finalId(uint32_t node) { return node < b.numModuleNodes() ? node : *slotOf(node) - 1; }
-  // The code MDStrings is the string branch_weights.
+  // Returns the number of a node with `fields`. The code MDStrings, without fields, stands for the string
+  // branch_weights.
   uint32_t addNode(uint32_t code, std::span<const uint64_t> fields, bool is_distinct = false);
   bool isString(uint32_t node) const {
     return node < first_new ? b.isString(node) : new_nodes[node - first_new].code == MDStrings;
@@ -695,7 +696,7 @@ uint32_t BitcodeExporter::locationNode(const Location &l) {
   return addNode(MDLocation, f);
 }
 
-// The !prof metadata of a branch.
+// Returns the number of !{!"branch_weights", i32 p, i32 2^31 - p}, where p is `probability`.
 uint32_t BitcodeExporter::weightsNode(uint32_t probability) {
   OwnedVec<uint64_t> f;
   f.push(addNode(MDStrings, {}) + uint64_t(1));
@@ -789,11 +790,11 @@ void BitcodeExporter::addRecord(const DebugRecord &r, BlockId at) {
     v = OpId::None;
   }
   if (v != OpId::None) {
-    // LLVM takes a last DW_OP_deref of a value for "is in memory".
     if (int64_t(r.offset) > 0)
       f.append({DwPlusUconst, r.offset});
     else if (r.offset)
       f.append({DwConstu, -r.offset, DwMinus});
+    // LLVM takes a #dbg_value whose expression ends in DW_OP_deref for a variable in memory.
     if (r.is_indirect)
       f.push(DwDeref);
     else if (r.offset && !r.is_address)
@@ -1528,8 +1529,8 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   for (const Item &i : items) {
     bool is_global =
         !i.is_block && (i.id == GlobalVar || i.id == ModuleCode::Function || i.id == Alias || i.id == IFunc);
-    // A constant for each global value that was removed keeps the numbers of what
-    // follows. Metadata may name it, and expects a pointer.
+    // Write a poison constant for each global value that was removed: the values behind it keep their numbers, and
+    // metadata that refers to it still finds a pointer.
     bool is_next_removed = is_global && is_removed[next_global];
     if (is_next_removed && !is_after_removed) {
       out.enter(ConstantsBlock, 4);

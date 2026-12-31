@@ -122,8 +122,8 @@ uint64_t InstCombine::possibleBits(const Func &f, OpId v, unsigned depth) const 
   }
 }
 
-// Whether the integer `v` is not negative if the phis in `assumed` were not in
-// earlier iterations.
+// Returns whether the integer `v` is known to be non-negative. This is an induction over the iterations of loops: the
+// phis in `assumed` are taken to be non-negative.
 bool InstCombine::isNonNegative(const Func &f, OpId v, const Assumed *assumed, unsigned depth) const {
   const Op &def = f[v];
   for (const Assumed *a = assumed; a; a = a->next)
@@ -799,7 +799,7 @@ bool InstCombine::foldCall(Func &f, OpId op) {
 
 bool InstCombine::foldBranch(Func &f, OpId op) {
   OpId x = matchNot(f, m, f.operand(op, 0));
-  // The metadata would be lost.
+  // change() drops metadata, such as !unpredictable.
   if (x == OpId::None || f.attachments[op].meta)
     return false;
   const uint32_t swapped[] = {1, 0};

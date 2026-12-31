@@ -83,9 +83,8 @@ RegisterPromotion::Kind RegisterPromotion::canPromote(const Func &f, uint32_t lo
   return Kind::None;
 }
 
-// The variables that the store writes are in the slot while the loop runs, and
-// in the memory before and after it. Fills debug_records with their parts, as
-// they are after the loop.
+// Updates the records of the variables that `store` writes: they are in `slot` while the loop runs, and in memory
+// before and after it. Sets debug_records to their records after the loop.
 void RegisterPromotion::moveVariables(Func &f, uint32_t loop, OpId store, OpId slot) {
   const MemoryRef ref = aa.getRef(store);
   const bool is_known = ref.anchor == ref.object;
@@ -105,7 +104,8 @@ void RegisterPromotion::moveVariables(Func &f, uint32_t loop, OpId store, OpId s
       r.is_address = false;
       r.is_indirect = r.is_home = true;
     }
-    // If the fragment may be elsewhere at the loop, it is not known from there on.
+    // Without is_home, the variable may be at another address when the loop runs, so its value is not known from there
+    // on.
     part.value = r.is_home ? r.value : OpId::None;
     part.is_address = false;
     part.is_indirect = part.is_home = r.is_home;
@@ -113,7 +113,7 @@ void RegisterPromotion::moveVariables(Func &f, uint32_t loop, OpId store, OpId s
       debug_records.push(temp, part);
     if (i >= record_blocks.size() || !li.contains(loop, record_blocks[i]))
       return;
-    // In the loop, only the other parts of the variable are in the memory.
+    // In the loop, the memory does not have the value of this part. Other parts of the variable keep their record.
     if (is_known && r.is_home && part.isSameFragment(r)) {
       r.is_erased = true;
       return;

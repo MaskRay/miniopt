@@ -1288,7 +1288,7 @@ void Bitcode::addLoopFacts(uint32_t n, ModuleInfo::LoopFacts &facts) const {
 uint32_t Bitcode::probabilityOf(uint32_t n) const {
   OwnedVec<uint64_t> f;
   int64_t weight, other_weight;
-  // The last two fields are the weights. "expected" may be before them.
+  // !{!"branch_weights", i32 1, i32 9} or !{!"branch_weights", !"expected", i32 1, i32 9}
   if (readNode(n, f) != MDNode || f.size() < 3 || f.size() > 4 || !beginsWith(f, branch_weights, weights_string) ||
       !isIntegerNode(f[f.size() - 2], weight) || !isIntegerNode(f[f.size() - 1], other_weight))
     return 0;

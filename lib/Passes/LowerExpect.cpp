@@ -3,19 +3,22 @@
 #include <bit>
 
 namespace miniopt {
-// For `a && b`: the block that tests a goes to the phi with a constant. If that is not `expected`, it is not likely.
+// a && b: %phi = phi i1 [ false, %test_a ], [ %b, %test_b ]
+// If `phi` is `expected` with probability `p`, a branch that leads to it with another constant, as %test_a does with
+// false, takes this edge with probability 1 - `p`.
 void LowerExpect::markPhi(Func &f, OpId phi, uint64_t expected, uint32_t p) {
   const BlockId b = f[phi].block;
   for (uint32_t i = 0; i != f[phi].numOperands(); ++i) {
     const OpId v = f.operand(phi, i), t = f.last(f.preds(b)[i]);
-    // What the source says about the branch itself is more precise.
+    // A branch that has a probability has its own __builtin_expect or !prof, which is more precise.
     if (f[v].opc != Opcode::ConstInt || f.constBits(v) == expected || f[t].opc != Opcode::CondBr || f[t].extra)
       continue;
     f[t].extra = f.succs(f[t].block)[0] == b ? invertProbability(p) : p;
   }
 }
 
-// Replaces the call `op` by its argument, which is `expected` with probability `p`.
+// Sets the probabilities of the branches that depend on `op`, a call of llvm.expect whose argument is `expected` with
+// probability `p`.
 void LowerExpect::lower(Func &f, OpId op, OpId expected, uint32_t p) {
   for (UseRef u : f.uses(op)) {
     if (f[u.user].opc == Opcode::CondBr)
@@ -54,7 +57,7 @@ bool LowerExpect::run(Func &f) {
       const Intrinsic kind = m.calls[f[op].extra].kind;
       if (kind != Intrinsic::Expect && kind != Intrinsic::ExpectWithProbability)
         continue;
-      // LLVM's likely-branch-weight and unlikely-branch-weight.
+      // The defaults of LLVM's -likely-branch-weight and -unlikely-branch-weight.
       uint32_t p = toProbability(2000, 1);
       if (kind == Intrinsic::ExpectWithProbability)
         p = std::clamp(std::bit_cast<double>(f.constBits(f.operand(op, 2))) * certain, 1., certain - 1.);

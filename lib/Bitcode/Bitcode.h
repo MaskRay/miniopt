@@ -244,7 +244,8 @@ private:
   AbbrevList node_abbrevs;
   unsigned node_width = 0;
   uint32_t errno_node = ~0u;
-  // The strings llvm.loop.vectorize.width, llvm.loop.mustprogress and branch_weights.
+  // Numbers of the strings llvm.loop.vectorize.width, llvm.loop.mustprogress and branch_weights, set by readMetadata().
+  // ~0u: the module has no such string.
   uint32_t width_string = ~0u, progress_string = ~0u, weights_string = ~0u;
   uint32_t numModuleNodes() const { return num_strings + node_bits.size(); }
 
@@ -362,9 +363,10 @@ private:
   // The function that node `n` is local to, or none.
   uint32_t ownerOf(uint32_t n) const;
   bool isString(uint32_t n) const;
-  // Whether the first field of `node` is the string `s`, which is `in_module` if the module has it.
+  // Returns whether the first field of `node` is the string `s`. `in_module` is the number of `s` in the module or ~0u.
   bool beginsWith(std::span<const uint64_t> node, std::string_view s, uint32_t in_module) const;
-  // What !prof metadata says about a branch with two ways, or 0.
+  // Returns the probability of the first successor from node `n`, the !prof metadata of a CondBr, or 0 if `n` is not a
+  // branch_weights node with two weights.
   uint32_t probabilityOf(uint32_t n) const;
   // Adds what `n`, a node in that of a loop, says.
   void addLoopFacts(uint32_t n, ModuleInfo::LoopFacts &facts) const;
@@ -423,7 +425,7 @@ private:
   };
   OwnedVec<KnownTag> known_tags;
   IdTable call_ids, tag_ids;
-  // Of the function, by variable and inlined call.
+  // Maps the variable and inlinedAt of a debug record to the VariableInstance of the current function.
   IdTable instance_ids;
 
   Bitcode::Body *body = nullptr;

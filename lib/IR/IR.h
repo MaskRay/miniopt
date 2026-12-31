@@ -87,7 +87,7 @@ private:
 public:
   // Constants: high half of the bits. Alloca: allocated type. Load, Store:
   // TBAA tag. GEP: scale of the index. Call, Invoke: call info. Arg: number.
-  // CondBr: the probability of its first successor.
+  // CondBr: probability of the first successor, or 0 if it is not known.
   // ExtractValue, InsertValue, ShuffleVector: first of flags words.
   uint32_t extra = 0;
   BlockId block = BlockId::None;
@@ -102,7 +102,7 @@ public:
 };
 static_assert(sizeof(Op) == 32);
 
-// Probabilities are multiples of 2^-31, of which 0 is one that is not known, and never certain.
+// Branch probabilities are in units of 2^-31. A known one is in [1, certain - 1]; 0 means not known.
 constexpr uint32_t certain = 1u << 31;
 constexpr uint32_t toProbability(uint32_t weight, uint32_t other_weight) {
   const uint64_t sum = uint64_t(weight) + other_weight;
@@ -124,7 +124,7 @@ struct TypeInfo {
   // that a pass created is Other and has the number of elements in bits.
   TypeId element{};
 
-  // The bytes that a load or store accesses: 6 for an i48, whose size is 8.
+  // Returns the number of bytes that a load or store of the type accesses: 6 for an i48, whose size is 8.
   uint64_t accessSize() const { return kind == TypeKind::Int ? (bits + 7) / 8 : size; }
 };
 
@@ -214,7 +214,8 @@ struct SymbolInfo {
   // An internal variable that only the functions in ModuleInfo::functions use,
   // and only to access it.
   bool is_uncaptured;
-  // An uncaptured variable that no live function reads. Nothing writes to it either.
+  // Set by CallGraph::removeUnreadStores() for an uncaptured variable that no live function reads. The stores to it are
+  // erased.
   bool is_dead = false;
   // Log2 of the alignment.
   uint8_t align;
@@ -291,7 +292,7 @@ public:
   uint32_t errno_tag = 0;
   // The symbol of llvm.memcpy.p0.p0.i64, or ~0 if nothing calls it.
   uint32_t memcpy_symbol = ~0u;
-  // Something calls llvm.expect.
+  // Set by the reader if the module calls llvm.expect or llvm.expect.with.probability.
   bool has_expect = false;
   // What the metadata of the branches back says about their loops, by
   // Attachment::meta.
@@ -333,15 +334,16 @@ struct UseRef {
 using OperandRange = std::span<const OpId>;
 using BlockRange = std::span<const BlockId>;
 
-// A variable of the source in the function or in one of its inlined calls.
+// A DILocalVariable or DILabel of the function or of one inlined call. Two inlined calls of a function have separate
+// instances of its variables.
 struct VariableInstance {
-  // Index of what the bridge knows.
+  // Number of the metadata node, which only the reader and the writer of bitcode interpret.
   uint32_t variable;
-  // As in Attachment. Only the inlined call counts, not the line.
+  // Location as in Attachment. Only its inlinedAt counts: the line is that of the first record.
   uint32_t loc;
-  // Its records mark a place in the code and have no value.
+  // The instance is a DILabel. Its records have no value and mark a position in the code.
   bool is_label = false;
-  // At least the number of those that are not erased.
+  // Upper bound of the number of its records that are not erased.
   uint32_t num_records = 0;
 };
 
@@ -354,21 +356,21 @@ struct DebugRecord {
   uint32_t instance;
   // Bits of the variable; size 0: all of them, whose number is not known.
   uint32_t fragment_begin, fragment_size;
-  // Added to the pointer, with is_address and is_indirect.
+  // If is_address and is_indirect: added to the pointer that is in memory at `value`.
   uint32_t pointee_offset;
   // The fragment is in memory at `value` for the whole function.
   bool is_address;
-  // The value is the address of the fragment, or with is_address that of a pointer to it.
+  // `value` is the address of the fragment or, with is_address, the address of a pointer to the fragment.
   bool is_indirect;
-  // With is_indirect: stores to this memory always change the fragment. False if
-  // the address was in a pointer, which may have several values.
+  // Only with is_indirect: every store to this memory changes the fragment. False if the address was loaded from a
+  // pointer variable, which may have held several addresses.
   bool is_home;
   bool is_erased;
   // Added to `value`.
   uint64_t offset;
 
-  // Leaves the part of the variable that is in bytes [begin, end) of what
-  // `offset` counts from. Returns false if that is none, or a part of a pointer.
+  // Restricts the record to bytes [begin, end) of the memory that `offset` counts from. Returns false if no byte of the
+  // fragment is there, or only a part of the pointer to it.
   bool limitTo(uint64_t begin, uint64_t end);
   bool overlaps(const DebugRecord &r) const {
     return instance == r.instance &&
@@ -753,30 +755,29 @@ public:
   // is None or a phi.
   bool hasRecords() const { return !records.empty(); }
   std::span<const DebugRecord> allRecords() const { return {records.begin(), records.size()}; }
-  // Each inlined call of a function has its own instances of the variables there.
+  // Adds an instance and returns its index.
   uint32_t addInstance(VariableInstance i) { return instances.push(*arena, i); }
   const VariableInstance &instance(uint32_t i) const { return instances[i]; }
   uint32_t numInstances() const { return instances.size(); }
-  // Returns the number of the record.
+  // Adds `r` as the last record of a place and returns its number.
   uint32_t addRecord(DebugRecord r, OpId after, BlockId b);
-  // The same, but in front of the other records there.
+  // Adds `r` as the first record of a place.
   void prependRecord(const DebugRecord &r, OpId after, BlockId b);
-  // The number of the record that says at the end of `b` where the fragment of
-  // `r` is, or a part of it; ~0 if that depends on the way to `b`.
+  // Returns the number of the last record before the end of `b` that overlaps the fragment of `r`. The search follows
+  // single predecessors; ~0u if it finds none, for example because a block with several predecessors comes first.
   uint32_t findRecordAtEnd(const DebugRecord &r, BlockId b) const;
-  // Whether `r` holds at the end of each block before `b`. A phi of `b` stands
-  // for the value that comes from there.
+  // Returns whether `r` holds at the end of each predecessor of `b`. If r.value is a phi of `b`, each predecessor needs
+  // the incoming value.
   bool holdsBefore(const DebugRecord &r, BlockId b) const;
-  // Before a pass lets ways that led to `to` over `from` skip it. The variables
-  // that `from` has records of get one in `to`, without a value if what they
-  // have depends on the way. `is_erased`: no way leads over `from` any more.
+  // To be called before edges to `from` are redirected to `to`. Each variable that has a record in `from`, but none at
+  // the start of `to`, gets one there. Its value is None unless the same constant, argument, alloca or phi of `to`
+  // holds on all incoming edges. `is_erased`: `from` is about to be erased.
   void forgetRecords(BlockId from, BlockId to, bool is_erased = true);
-  // Erases the records of variables that never have a value.
+  // Erases the records of each variable that has no record with a value.
   void eraseUnknownVariables(Temp &temp);
-  // The records at the start of the block of `op`, its first op that is no phi,
-  // go behind it: they may name it.
+  // Moves the records at the start of a block behind `op`, its first op that is not a phi, as they may refer to `op`.
   void moveRecordsBehind(OpId op);
-  // Adds `r` behind record `i`.
+  // Adds `r` directly behind record `i`.
   void insertRecord(const DebugRecord &r, uint32_t i);
   // A list for forEachRecord and copyRecords; it stays valid if the op is moved
   // or erased.
@@ -807,7 +808,7 @@ public:
   // Sets the entry of each record to its block.
   void findRecordBlocks(Temp &temp, Vec<BlockId> &block_of) const;
   DebugRecord &record(uint32_t i) { return records[i]; }
-  // Calls `fn` with the number of each record of `v`; it may add others.
+  // Calls `fn` with the number of each record of `v`, also of erased ones. `fn` may add records.
   template <class Fn> void forEachRecordOf(OpId v, Fn fn) const {
     if (uint32_t(v) < records_of_value.size())
       for (uint32_t r = records_of_value[v]; r != ~0u; r = record_links[r].next_of_value)

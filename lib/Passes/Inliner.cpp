@@ -5,9 +5,8 @@
 #include <climits>
 
 namespace miniopt {
-// Propagates frequencies from the entry: the ways on from a block are equally
-// likely if nothing is known, except those that end the program or unwind,
-// which count as never.
+// Propagates block frequencies from the entry. The successors of a block are equally likely if the branch has no
+// probability. Edges to blocks that end in unreachable or unwind count as never taken.
 void Inliner::estimateFrequencies(Func &f) {
   li.require(f, dt);
   const uint32_t num = dt.rpo.size();
@@ -176,7 +175,7 @@ void Inliner::summarize(Func &g) {
   const uint32_t function = graph.indexOf(g);
   if (!m.functions[function].num_calls || m.functions[function].no_inline)
     return;
-  // Each call would copy them.
+  // Inlining copies the records of `g` to each call site, so erase useless ones first.
   if (g.hasRecords())
     g.eraseUnknownVariables(temp);
   InlineSummary &s = graph.summaries[function];

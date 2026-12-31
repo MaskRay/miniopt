@@ -102,7 +102,7 @@ exit:
   ret void
 }
 
-; The other half of p stays in memory: it is in the new slot after the loop, too.
+; SROA promotes the first half of %p. The second half stays in memory, and its record refers to the new alloca.
 ; SROA-LABEL: @half(
 ; SROA-NEXT:    %[[SLOT:.*]] = alloca [4 x i8]
 ; SROA-NEXT:    #dbg_value(ptr %[[SLOT]], ![[P:[0-9]+]], !DIExpression(DW_OP_deref, DW_OP_LLVM_fragment, 32, 32),
@@ -129,8 +129,7 @@ exit:
   ret i32 %w
 }
 
-; A reference to one element after the other: a store does not always change what
-; it refers to.
+; The variable is a reference to %a and later to the element behind it, so a store to %a does not always change it.
 ; SROA-LABEL: @reference(
 ; SROA-NOT:     #dbg_value(i32 %
 ; SROA:         ret void
@@ -328,7 +327,7 @@ exit:
 ; ROTATE-NEXT:    #dbg_value(i32 %[[PHI]], ![[I]], !DIExpression(),
 ; ROTATE-NEXT:    %[[HALF:.*]] = lshr i32 %[[PHI]], 1
 ; ROTATE-NEXT:    #dbg_value(i32 %[[HALF]], ![[H]], !DIExpression(),
-; The variable i has the new phi in the body, as both ways to it have the value.
+; Both predecessors of the body have the value of i, so its new phi gets a record.
 ; ROTATE:         %[[BODY:.*]] = phi i32 [ 0, {{.*}} ], [ %[[PHI]], {{.*}} ]
 ; ROTATE-NEXT:    #dbg_value(i32 %[[BODY]], ![[I]], !DIExpression(),
 ; ROTATE-NEXT:    call
@@ -363,8 +362,8 @@ exit:
   ret i32 %half
 }
 
-; In the body only v has the new phi on both ways: the body changes w, and the
-; header a part of u. The exit has its own record of v.
+; In the body, only v gets a record of the new phi: the body changes w, and the header changes a part of u. The exit has
+; its own record of v.
 ; ROTATE-LABEL: @one_way(
 ; ROTATE:         phi i32
 ; ROTATE-NEXT:    #dbg_value(i32 %{{.*}}, ![[V:[0-9]+]], !DIExpression(),
@@ -375,7 +374,7 @@ exit:
 ; ROTATE:         phi i32
 ; ROTATE-NEXT:    #dbg_value(i32 7, ![[V]], !DIExpression(),
 ; ROTATE-NEXT:    ret
-; The record of v follows the sum.
+; The record of v follows the add that computes its value.
 ; IC-LABEL: @one_way(
 ; IC:             %[[Y:.*]] = phi i32
 ; IC-NEXT:        %[[SUM:.*]] = add i32 %[[Y]], 1
@@ -403,7 +402,7 @@ exit:
   ret i32 %y
 }
 
-; v changes on one way to the first phi, so it is neither that nor the second one.
+; v changes on one path to the first phi, so neither this phi nor the second one gets a record.
 ; THREAD-LABEL: @rounds(
 ; THREAD:         #dbg_value(i32 7, ![[V:[0-9]+]], !DIExpression(),
 ; THREAD:         phi i32
@@ -589,8 +588,8 @@ define i32 @no_location(i32 %a) {
   ret i32 %r
 }
 
-; In the exit, x is not 0, y has the argument of all ways, but for the part that
-; the exit changes, and z a record of its own.
+; The exit gets a record of x without a value, as x changes in the loop, and one of y with the argument, which y has at
+; the end of each iteration. The exit has its own records of z and of a part of y.
 ; DELETE-LABEL: @dead_loop(
 ; DELETE-NEXT:    #dbg_value(i32 0, ![[X:[0-9]+]], !DIExpression(),
 ; DELETE-NEXT:    #dbg_value(i32 1, ![[Y:[0-9]+]], !DIExpression(),
@@ -623,7 +622,8 @@ exit:
   ret i32 %n
 }
 
-; The block between has a phi for y, and x is another value there than on the other way.
+; The erased block has a phi for y, whose operands go to the phi of its successor. x has different values on the two
+; paths.
 ; CFG-LABEL: @empty_block(
 ; CFG:         %[[PHI:.*]] = phi i32 [ 1, {{.*}} ], [ 7, {{.*}} ], [ %{{.*}}, {{.*}} ]
 ; CFG-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
@@ -654,7 +654,7 @@ end:
   ret i32 %q
 }
 
-; The code after it computes a select for x, but none for y.
+; The folded block changes x and y. The successor has a phi for x, which becomes a select, but none for y.
 ; CFG-LABEL: @select(
 ; CFG:         %[[SELECT:.*]] = select
 ; CFG-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
@@ -702,7 +702,7 @@ no:
   ret i32 1
 }
 
-; The label is only in a copy of the block, not behind it.
+; The copy of the block has the label. Its successors get a record of the variable, but not of the label.
 ; CFG-LABEL: @copied_branch(
 ; CFG:         %[[PHI:.*]] = phi i32
 ; CFG-NEXT:    #dbg_value(i32 %[[PHI]], !{{[0-9]+}}, !DIExpression(),
@@ -735,7 +735,8 @@ no:
   ret i32 1
 }
 
-; The store of 5 becomes an operand of the select. y is a part of it.
+; The store of 5 is erased, as 5 becomes an operand of the select. y begins in the middle of the stored bytes, so it has
+; no value.
 ; CFG-LABEL: @earlier_store(
 ; CFG:         #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
 ; CFG-NEXT:    #dbg_value(i32 5, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
@@ -760,7 +761,8 @@ end:
   ret void
 }
 
-; The record behind the first store says that the variable is in memory, but only because of the store.
+; The records in memory behind the first store hold only because of this store, so the records of the lost store follow
+; them.
 ; CFG-LABEL: @store_with_record(
 ; CFG:         call void @use_ptr(
 ; CFG-NEXT:    #dbg_value(i32 %1, ![[X:[0-9]+]], !DIExpression(DW_OP_LLVM_fragment, 0, 32),
@@ -788,7 +790,7 @@ end:
   ret void
 }
 
-; The variable has two halves. One of them is in memory at times. An i48 writes 6 bytes.
+; The two halves of the variable are in memory at different times. The store of an i48 writes only 6 bytes.
 ; MEMORY-LABEL: @halves(
 ; MEMORY:         %[[S:.*]] = alloca i64
 ; MEMORY-NEXT:    %[[SECOND:.*]] = getelementptr
@@ -854,7 +856,7 @@ define void @may_change(i32 %x, i64 %i) !dbg !133 {
   ret void
 }
 
-; Stores do not write all of an array of unknown length.
+; The size of a variable-length array is not known, so the store does not write all of it.
 ; MEMORY-LABEL: @unknown_length(
 ; MEMORY:         %[[S:.*]] = alloca i64, i64 %0
 ; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref),
@@ -871,7 +873,7 @@ define void @unknown_length(i64 %n) !dbg !137 {
   ret void
 }
 
-; What `then` says reaches the store over the header.
+; The record in %then reaches the store over the back edge.
 ; MEMORY-LABEL: @lost_in_a_loop(
 ; MEMORY:         %[[S:.*]] = alloca i32
 ; MEMORY:         store i32 %1, ptr %[[S]]
@@ -897,7 +899,7 @@ end:
   ret void
 }
 
-; Behind the vector loop, x is not known. In it, no variable is.
+; x has no value after the vector loop. In the vector loop, no variable has one.
 ; VECTOR-LABEL: @vectors(
 ; VECTOR:         #dbg_value(i64 0, ![[X:[0-9]+]],
 ; VECTOR-NEXT:    #dbg_value(i32 0, ![[Y:[0-9]+]],

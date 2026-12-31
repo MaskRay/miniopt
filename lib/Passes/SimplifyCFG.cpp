@@ -303,7 +303,8 @@ bool SimplifyCFG::foldToSelect(Func &f, BlockId b) {
   OpId t = f.last(b);
   if (f[t].opc != Opcode::CondBr)
     return false;
-  // A branch that is predicted costs less than waiting for the condition. The limit is LLVM's.
+  // A select has to wait for its condition, which costs more than a branch that is predicted. The limit of 99 % is
+  // LLVM's.
   if (const uint32_t p = f[t].extra; p && std::max(p, invertProbability(p)) > certain / 100 * 99)
     return false;
   BlockId way[2] = {f.succs(b)[0], f.succs(b)[1]};

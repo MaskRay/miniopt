@@ -1,6 +1,7 @@
 //===- MemoryRecords.cpp - Variables whose stores are gone ----------------===//
-// A pass that removes a store, or lets it run later, says with recordLostStore() what the variable is from there on.
-// When all passes are done, MemoryRecords finds where the memory has it again.
+// If a pass erases or sinks a store, the slot does not have the value of the variable from there on. recordLostStore()
+// adds a debug record with the stored value. After all passes, MemoryRecords adds records where the slot has the value
+// again.
 #include "Passes/Passes.h"
 #include <algorithm>
 #include <bit>
@@ -42,7 +43,8 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
     r.offset = r.pointee_offset = 0;
     r.is_indirect = false;
     bool is_there = false;
-    // The last record behind the store that says that the variable is in memory, which held only because of the store.
+    // The last record behind the store that says that the variable is in memory, or ~0u. It holds only because of the
+    // store, so the new record goes behind it.
     uint32_t in_memory = ~0u;
     f.forEachRecord(f.recordsAfter(op), [&](const DebugRecord &x) {
       if ((x.is_address || x.is_indirect) && x.value == object && x.overlaps(r)) {
@@ -61,8 +63,8 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
   });
 }
 
-// Finds the variables that are in memory only at times, and cuts their records into parts of which each is in memory
-// as a whole or not at all.
+// Finds the variables that have records in memory as well as records with a value, and splits the former into parts,
+// each of which is in memory as a whole or not at all.
 void MemoryRecords::findParts(Func &f) {
   enum : uint8_t { InMemory = 1, HasValue = 2, Both = 3 };
   Vec<uint8_t> kinds;
@@ -74,7 +76,7 @@ void MemoryRecords::findParts(Func &f) {
       any |= (kinds[r.instance] |= is_home(r) ? InMemory : HasValue) == Both;
   if (!any)
     return;
-  // Where parts begin, in bytes of the variable.
+  // A part of the variable begins or ends at byte `at`.
   struct Cut {
     uint32_t instance, at;
     auto operator<=>(const Cut &) const = default;
@@ -97,7 +99,7 @@ void MemoryRecords::findParts(Func &f) {
     f.record(i).is_erased = true;
     DebugRecord whole = r;
     whole.is_address = whole.is_indirect = whole.is_home = false;
-    // Nothing writes all of an array whose size is not known.
+    // The size of a variable-length array is not known, so no store writes all of it.
     const bool has_size = r.fragment_size || !f[r.value].numOperands();
     const uint64_t start = r.offset - r.fragment_begin / 8, end = r.fragment_size
                                                                       ? r.offset + (r.fragment_size + 7) / 8
@@ -130,7 +132,8 @@ static void setBit(Vec<uint64_t> &words, uint32_t i, bool value) {
   w = value ? w | uint64_t(1) << (i % 64) : w & ~(uint64_t(1) << (i % 64));
 }
 
-// Goes through `b` from the state at its start, `lost`. Adds the records if `adds`.
+// Updates `lost` from the start of `b` to its end. If `adds`, adds a record where a part is in memory again, and one
+// without a value where a part may have changed.
 void MemoryRecords::visit(Func &f, BlockId b, bool adds) {
   auto apply = [&](uint32_t list) {
     f.forEachRecord(list, [&](const DebugRecord &r) {
@@ -160,7 +163,8 @@ void MemoryRecords::visit(Func &f, BlockId b, bool adds) {
       else if (const OpId n = is_intrinsic ? f.operand(op, 2) : OpId::None;
                is_intrinsic && f[n].opc == Opcode::ConstInt)
         to = aa.getRef(f.operand(op, 0), f.constBits(n), 0);
-      // The memory that a store was lost for is not read before it is written, so not by a call either.
+      // Skip calls that read memory: a pass erases or sinks a store only if nothing reads its memory before the next
+      // write, so such a call does not access it.
       for (uint32_t w = 0; w != lost.size() && !(call && !is_intrinsic && call->reads); ++w)
         for (uint64_t bits = lost[w]; bits; bits &= bits - 1) {
           const uint32_t p = 64 * w + std::countr_zero(bits);
@@ -172,7 +176,7 @@ void MemoryRecords::visit(Func &f, BlockId b, bool adds) {
             if (adds)
               f.prependRecord(part_record(p, true), op, b);
           } else if (adds && aa.mayWrite(op, {slot, int64_t(part.offset), part.size, slot, 0})) {
-            // A debugger may stop in the callee.
+            // Put the record before the call, as a debugger may stop in the callee.
             if (call && !is_intrinsic)
               f.addRecord(part_record(p, false), f.prev(op), b);
             else
@@ -194,7 +198,7 @@ bool MemoryRecords::run(Func &f) {
   Vec<BlockId> rpo;
   computeRPO(f, temp, rpo);
   const uint32_t num_words = (parts.size() + 63) / 64;
-  // By block: the parts that may not be in memory at the start.
+  // By block, `num_words` words each: bit set of the parts that may not be in memory at its start.
   Vec<uint64_t> at_start;
   at_start.assign(temp, f.numBlocks() * num_words, 0);
   auto enter = [&](BlockId b) {

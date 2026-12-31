@@ -248,7 +248,7 @@ exit:
   ret void
 }
 
-; The vectors run once.
+; The vector loop runs once, so its exit condition is true.
 ; CHECK-LABEL: @once(
 ; CHECK:         fmul <4 x float>
 ; CHECK:         br i1 true, label

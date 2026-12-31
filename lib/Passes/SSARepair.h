@@ -16,7 +16,7 @@ class SSARepair {
   // Index in the blocks of setBlocks().
   Vec<uint32_t> def_at;
   Vec<OpId> phi_at, pending;
-  // Of the value.
+  // The phis that repair() has inserted for the current value.
   Vec<OpId> new_phis;
   Vec<DebugRecord> debug_records;
   Vec<uint32_t> phi_records;

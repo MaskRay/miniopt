@@ -144,7 +144,7 @@ define i32 @parts(ptr %0, i8 %1) {
   ret i32 %s
 }
 
-; Bytes that nothing writes are not kept, here 1, 2 and 7.
+; No store writes bytes 1, 2 and 7, so the masks do not keep them.
 ; CHECK-LABEL: @unwritten_parts
 ; CHECK-NEXT:  [[A:%.*]] = freeze i8 %0
 ; CHECK-NEXT:  [[B:%.*]] = zext i8 [[A]] to i64
@@ -550,7 +550,7 @@ define i8 @not_the_constant(i64 %0) {
   ret i8 %v
 }
 
-; An i48 has a size of 8, but reads 6 bytes: the slot of 6 bytes is not too small, and nothing of it is padding.
+; An i48 has a size of 8 but accesses 6 bytes, so it covers the slot of 6 bytes without padding.
 ; CHECK-LABEL: @six_bytes
 ; CHECK-NOT:     alloca
 ; CHECK:         [[H:%.*]] = shl i48 {{.*}}, 16
@@ -571,7 +571,7 @@ define i48 @six_bytes(i8 %0, i32 %1) {
   ret i48 %w
 }
 
-; An i24 is a part of an i48.
+; The store of an i24 replaces the lower half of the i48.
 ; CHECK-LABEL: @three_bytes
 ; CHECK-NOT:     alloca
 ; CHECK:         ret i48

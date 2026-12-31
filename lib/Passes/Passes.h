@@ -136,7 +136,7 @@ class SROA : Pass {
     // bytes of the integer.
     bool promotable, has_type, is_read, has_elements;
     OpId new_alloca;
-    // The bits that some access writes, of the first 64.
+    // Mask of the bits that some access writes, for the first 64 bits.
     uint64_t written = 0;
   };
 
@@ -421,8 +421,7 @@ public:
   bool run(Func &f);
 };
 
-// Gives the branches the probabilities that the source says with
-// __builtin_expect, and removes the calls of llvm.expect.
+// Sets the branch probabilities that __builtin_expect gives, and removes the calls of llvm.expect.
 class LowerExpect : Pass {
   void markPhi(Func &f, OpId phi, uint64_t expected, uint32_t p);
   void lower(Func &f, OpId op, OpId expected, uint32_t p);
@@ -498,9 +497,10 @@ class RegisterPromotion : Pass {
   Vec<bool> has_store, is_done;
   // The alignment of the accesses that promote() creates.
   unsigned align = 0;
-  // The variables in the memory that a loop keeps in a slot.
+  // Set by moveVariables(): records of the variables in the memory that a loop keeps in a slot, as they are after the
+  // loop.
   Vec<DebugRecord> debug_records;
-  // By debug record. The later ones are in no loop that is still to visit.
+  // By debug record. Records that the pass adds have no entry, as they are in no loop that is still to visit.
   Vec<BlockId> record_blocks;
 
   enum class Kind : uint8_t { None, Loads, All };
@@ -581,8 +581,7 @@ public:
   void recordReferences(const Func &f);
   // Sets the elements of the functions that nothing refers to.
   void findDead(OwnedVec<bool> &is_dead) const;
-  // Finds the dead variables and erases the stores to them.
-  // `funcs`: those of the constructor.
+  // Sets SymbolInfo::is_dead and erases the stores to the dead variables. `funcs`: those of the constructor.
   void removeUnreadStores(std::span<Func> funcs, const Vec<bool> &is_dead) const;
 };
 
@@ -720,14 +719,15 @@ public:
   void run(Func &f);
 };
 
-// Says what the variables in the memory that `op` writes, a store, memset or memcpy, are after it: it is about to be
-// erased or to run later.
+// To be called before `op`, a store, memset or memcpy, is erased or sunk. Adds a debug record behind `op` for each
+// variable in the memory that it writes, with the stored value if that is known, otherwise with None.
 void recordLostStore(Func &f, const ModuleInfo &m, OpId op);
 
-// Puts a debug record where a variable is in memory again after recordLostStore(), and where it may have changed.
+// Adds a debug record where a variable is in memory again after recordLostStore(), and one without a value where it may
+// have changed.
 class MemoryRecords : Pass {
-  // Bytes of a variable that are in memory, at `offset` in the slot record.value, as a whole or not at all. Size 0:
-  // not known.
+  // Bytes of a variable that are in memory as a whole or not at all, at `offset` in the slot record.value. `size` is 0
+  // if it is not known.
   struct Part {
     DebugRecord record;
     uint64_t offset, size;
@@ -736,7 +736,7 @@ class MemoryRecords : Pass {
   AliasAnalysis aa{m, temp};
   Vec<Part> parts;
   Vec<uint32_t> parts_of_instance;
-  // Bits of the parts that may not be in memory.
+  // Bit set of the parts that may not be in memory at the op that visit() has reached.
   Vec<uint64_t> lost;
 
   void findParts(Func &f);

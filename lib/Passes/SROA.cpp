@@ -310,7 +310,7 @@ OpId SROA::offsetPointer(Func &f, OpId before, OpId ptr, uint64_t offset) {
 // The variables in bytes [begin, end) of the slot are at `value`, or are it.
 void SROA::addRecords(Func &f, uint32_t begin, uint32_t end, OpId value, bool is_address, OpId after, BlockId b) {
   for (DebugRecord r : debug_records) {
-    // Those that are in the slot from a place on have new records there.
+    // The records of a variable without a #dbg_declare were copied for each new alloca, at their own places.
     if ((is_address && !r.is_address) || !r.limitTo(begin, end))
       continue;
     r.value = is_address || r.offset == begin ? value : OpId::None;

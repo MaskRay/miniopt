@@ -1,4 +1,4 @@
-; An internal variable goes with the stores to it if no function that stays reads it.
+; An internal variable that no live function reads is removed together with the stores to it.
 ; RUN: miniopt -verify -passes=inline -S %s -o - | FileCheck %s
 ; RUN: miniopt -verify -threads=2 -passes=inline -S %s -o - | FileCheck %s
 
@@ -67,7 +67,7 @@ define i32 @reads(i64 %0) {
   ret i32 %r
 }
 
-; The debugger still knows the variable, without a place.
+; The debug info keeps the variable, without a location.
 ; CHECK: distinct !DIGlobalVariable(name: "unread"
 !llvm.dbg.cu = !{!2}
 !llvm.module.flags = !{!6}

@@ -32,7 +32,7 @@ const Induction *LoopVectorize::inductionOf(OpId phi) const {
   return nullptr;
 }
 
-// The induction whose value `op` truncates, in this iteration or in the next, or null.
+// Returns the induction whose phi or next value `op` truncates, or null.
 const Induction *LoopVectorize::truncatedInduction(const Func &f, OpId op) const {
   if (f[op].opc == Opcode::Trunc)
     for (const Induction &i : inductions)
@@ -663,7 +663,8 @@ OpId LoopVectorize::getVector(Func &f, OpId v, uint32_t part) {
 // The value of `v` in the first lane.
 OpId LoopVectorize::getScalar(const Func &f, OpId v) const { return isInLoop(f, v) ? scalars[index_of[v]] : v; }
 
-// Vectors of an induction for `op`, which is `phi` or truncates `phi` or `next`.
+// Sets the vectors of `op`, which is the phi of the induction `x` or a trunc of its phi or next value, to a new vector
+// phi.
 void LoopVectorize::widenInduction(Func &f, OpId op, const Induction &x) {
   TypeId element = f[op].type, type = m.getVectorType(element, width);
   auto get = [&](uint64_t v) { return getInt(f, element, v); };
@@ -1100,7 +1101,7 @@ void LoopVectorize::vectorize(Func &f, BlockId p, OpId count, uint64_t known_cou
                                           : emit(f, vector_body, Pred::EQ, next, done);
   branch(vector_body, is_done, middle, vector_body);
   f.setPreds(vector_body, {{vector_preheader, 0}, {vector_body, 1}});
-  // Its vectors have the variables of several iterations.
+  // A vector iteration stands for several scalar iterations, so a variable has no single value in it.
   f.forgetRecords(b, vector_body, /*is_erased=*/false);
   f.setPreds(middle, {{vector_body, 0}});
 

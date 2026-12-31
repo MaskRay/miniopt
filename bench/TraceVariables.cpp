@@ -145,8 +145,8 @@ class Tracer {
   IRBuilder<> irb;
   Type *i64, *i1;
   FunctionCallee trace;
-  // Where the program keeps the value of a part, the address to read it from,
-  // which is that of `value` or in the variable, and whether that is known.
+  // Allocas for a part. `value` has the value that a #dbg_value gives. `address` points to the part: to `value`, or to
+  // the memory of the variable. `is_known` is false if the last record gives neither.
   struct Shadow {
     AllocaInst *value, *address, *is_known;
   };

@@ -54,7 +54,7 @@ void SSARepair::repair(Func &f, OpId original, std::span<const OpId> values) {
   }
   if (!f.hasRecords())
     return;
-  // Debug records do not get more phis.
+  // Debug records do not get phis of their own, as the code must not depend on them.
   f.changeRecordsOf(original, [&](uint32_t r) {
     uint32_t n = record_blocks[r] == BlockId::None ? DomTree::none : dt.number[record_blocks[r]];
     while (n != DomTree::none && n && def_for[n] != blocks_stamp && join_for[n] != blocks_stamp)
@@ -69,8 +69,8 @@ void SSARepair::repair(Func &f, OpId original, std::span<const OpId> values) {
     describePhis(f, values);
 }
 
-// The variables that have one of the values have that of a new phi, if on each
-// way to it they have the value that comes from there.
+// Adds records to the new phis for the variables that have one of `values`, if on each incoming edge the variable has
+// the incoming value of the phi.
 void SSARepair::describePhis(Func &f, std::span<const OpId> values) {
   debug_records.clear();
   for (OpId v : values)
@@ -90,7 +90,7 @@ void SSARepair::describePhis(Func &f, std::span<const OpId> values) {
       if (!has_record)
         phi_records.push(temp, f.addRecord(r, OpId::None, b));
     }
-  // A record may be right only if others are, in a loop also itself.
+  // Repeat until no more records are erased: a record may hold only because of another one, in a loop also of itself.
   for (bool again = true; again;) {
     again = false;
     for (uint32_t i : phi_records) {

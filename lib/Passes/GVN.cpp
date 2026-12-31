@@ -235,7 +235,7 @@ OpId GVN::valueOf(Func &f, Source s, OpId op) {
   return by;
 }
 
-// Gives the ops that the pass has created entries in the arrays.
+// Extends the arrays that are indexed by op to the ops that the pass has inserted.
 void GVN::addEntries(const Func &f) {
   while (accessed_in.size() != f.numOps()) {
     accessed_in.push(temp, DomTree::none);
@@ -305,7 +305,9 @@ OpId GVN::decide(Func &f, OpId op, uint32_t block) {
   return result < 0 ? OpId::None : getInt(f, f[op].type, result);
 }
 
-// For a comparison of null with select(c, x, null), where x is not null: c or its opposite.
+// icmp ne (select c, x, null), null => c, if x is not null
+// icmp eq (select c, x, null), null => xor c, true
+// Returns the new value of `op`, or None. The arms of the select may also be swapped.
 OpId GVN::conditionOf(Func &f, OpId op, uint32_t block) {
   const OpId x = f.operand(op, 0), null = f.operand(op, 1);
   const Pred p = getPred(f[op]);
