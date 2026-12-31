@@ -1,6 +1,7 @@
 //===- Passes.h - Function passes ------------------------------*- C++ -*-===//
 #pragma once
 
+#include "Passes/LoadSpeculation.h"
 #include "Passes/Loops.h"
 #include "Passes/Memory.h"
 #include "Passes/SSARepair.h"
@@ -138,6 +139,7 @@ class SROA : Pass {
   };
 
   Mem2Reg mem2reg{m, temp};
+  LoadSpeculation speculation{m, temp};
   Vec<Pointer, OpId> pointers;
   Vec<Alloca> allocas;
   Vec<Slice> slices;
@@ -145,8 +147,8 @@ class SROA : Pass {
   Vec<Slice> slot_slices;
   // Loads and stores of structs.
   Vec<Slice> structs;
-  // Selects of a pointer into a slot; twice if both are.
-  Vec<OpId> selects;
+  // Whether some select has a pointer into a slot.
+  bool has_selects = false;
   Vec<OpId> worklist;
   Vec<Partition> partitions;
   // Those of the slot that is split.
@@ -161,7 +163,7 @@ class SROA : Pass {
   void addSlice(OpId op, OpId ptr, uint64_t size, bool is_struct);
   void visit(Func &f, UseRef u);
   void collect(Func &f);
-  bool speculateLoads(Func &f, OpId select);
+  bool speculateLoads(Func &f);
   bool splitStructs(Func &f);
   void makePartitions(Func &f, std::span<const Slice> s);
   bool canPromote(Func &f, Partition &p, std::span<const Slice> s);
@@ -309,6 +311,8 @@ public:
   bool run(Func &f);
 
 private:
+  LoadSpeculation speculation{m, temp};
+
   // How deep possibleBits() and canNarrow() look into operands.
   static constexpr unsigned max_depth = 5;
 

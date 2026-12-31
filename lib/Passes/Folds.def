@@ -29,6 +29,7 @@ FOLD(CompareGEP)      // GEP X, Y == GEP X, Z -> Y == Z
 FOLD(SelectBool)      // select X, 1, 0 -> zext X
 FOLD(SelectNot)       // select !X, Y, Z -> select X, Z, Y
 FOLD(BranchNot)       // the same for a branch
+FOLD(LoadOfSelect)    // load (select X, Y, Z) -> select X, (load Y), (load Z)
 FOLD(StoreUndef)
 FOLD(EmptyCopy)       // memory intrinsic of length 0
 FOLD(Power)           // pow (1, X) -> 1, pow (X, 2) -> X * X

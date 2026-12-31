@@ -787,6 +787,10 @@ bool InstCombine::fold(Func &f, OpId op) {
     return foldCall(f, op);
   case Opcode::CondBr:
     return foldBranch(f, op);
+  case Opcode::Load:
+    if (OpId v = speculation.run(f, op); v != OpId::None)
+      return replace(f, op, LoadOfSelect, v);
+    return false;
   case Opcode::Store: {
     Opcode value = f[f.operand(op, 0)].opc;
     if ((value != Opcode::ConstUndef && value != Opcode::ConstPoison) || (f[op].flags & Volatile))

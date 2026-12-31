@@ -277,6 +277,30 @@ define i32 @select_of_slots(i32 %0, i32 %1) {
 }
 !0 = !{i32 0, i32 9}
 
+; std::clamp: a select of a select, which has a load of its own.
+; CHECK-LABEL: @select_of_select
+; CHECK-NEXT:  [[C:%.*]] = icmp slt i32 %0, %1
+; CHECK-NEXT:  [[V:%.*]] = select i1 [[C]], i32 %1, i32 %0
+; CHECK-NEXT:  [[D:%.*]] = icmp slt i32 %2, [[V]]
+; CHECK-NEXT:  [[W:%.*]] = select i1 [[C]], i32 %1, i32 %0
+; CHECK-NEXT:  [[X:%.*]] = select i1 [[D]], i32 %2, i32 [[W]]
+; CHECK-NEXT:  ret i32 [[X]]
+define i32 @select_of_select(i32 %0, i32 %1, i32 %2) {
+  %x = alloca i32
+  %y = alloca i32
+  %z = alloca i32
+  store i32 %0, ptr %x
+  store i32 %1, ptr %y
+  store i32 %2, ptr %z
+  %c = icmp slt i32 %0, %1
+  %p = select i1 %c, ptr %y, ptr %x
+  %v = load i32, ptr %p
+  %d = icmp slt i32 %2, %v
+  %q = select i1 %d, ptr %z, ptr %p
+  %w = load i32, ptr %q
+  ret i32 %w
+}
+
 ; The slots stay, so do the loads, without what holds for the selected one only.
 ; CHECK-LABEL: @select_of_kept_slots
 ; CHECK:       load i32, ptr %{{.*}}, align 4{{$}}

@@ -1103,3 +1103,84 @@ define void @subtract_sum(i32 %0) {
   call void @use(i32 %e)
   ret void
 }
+
+; std::max of two numbers in memory: they were loaded before, without the tag of
+; the last load.
+; CHECK-LABEL: @load_of_select(
+; CHECK-NEXT:  [[V:%.*]] = load i32, ptr %0, align 4
+; CHECK-NEXT:  store i64 0, ptr %1, align 2
+; CHECK-NEXT:  [[C:%.*]] = icmp slt i32 [[V]], %2
+; CHECK-NEXT:  [[X:%.*]] = load i32, ptr %1, align 2{{$}}
+; CHECK-NEXT:  [[Y:%.*]] = load i32, ptr %0, align 4{{$}}
+; CHECK-NEXT:  [[Z:%.*]] = select i1 [[C]], i32 [[X]], i32 [[Y]]
+; CHECK-NEXT:  ret i32 [[Z]]
+define i32 @load_of_select(ptr %0, ptr %1, i32 %2) {
+  %v = load i32, ptr %0, align 4
+  store i64 0, ptr %1, align 2
+  %c = icmp slt i32 %v, %2
+  %p = select i1 %c, ptr %1, ptr %0
+  %w = load i32, ptr %p, align 16, !range !{i32 0, i32 9}
+  ret i32 %w
+}
+
+; CHECK-LABEL: @load_of_argument(
+; CHECK-NEXT:  [[X:%.*]] = load i32, ptr @g, align 4
+; CHECK-NEXT:  [[Y:%.*]] = load i32, ptr %1, align 1
+; CHECK-NEXT:  select i1 %0, i32 [[X]], i32 [[Y]]
+define i32 @load_of_argument(i1 %0, ptr dereferenceable(4) %1) {
+  %p = select i1 %0, ptr @g, ptr %1
+  %v = load i32, ptr %p
+  ret i32 %v
+}
+
+; Only a part of the memory was read before, or it may be free since then; one load
+; is volatile; one select has a store.
+; CHECK-LABEL: @load_of_select_stays(
+; CHECK:       [[P:%.*]] = select i1 %3, ptr %0, ptr @g
+; CHECK-NEXT:  load i64, ptr [[P]]
+; CHECK:       [[P:%.*]] = select i1 %3, ptr @g, ptr %1
+; CHECK-NEXT:  load i32, ptr [[P]]
+; CHECK:       [[P:%.*]] = select i1 %3, ptr @g, ptr getelementptr
+; CHECK-NEXT:  load volatile i32, ptr [[P]]
+; CHECK:       [[P:%.*]] = select i1 %3, ptr @g, ptr getelementptr
+; CHECK-NEXT:  store i32 1, ptr [[P]]
+; CHECK-NEXT:  load i32, ptr [[P]]
+define void @load_of_select_stays(ptr %0, ptr dereferenceable(4) %1, ptr %2, i1 %3) {
+  %a = load i32, ptr %0
+  call void @use(i32 %a)
+  %b = load i32, ptr %0
+  %p = select i1 %3, ptr %0, ptr @g
+  %v = load i64, ptr %p
+  store volatile i64 %v, ptr %2
+  %c = load volatile i32, ptr %1
+  call void @use(i32 %b)
+  %q = select i1 %3, ptr @g, ptr %1
+  %w = load i32, ptr %q
+  store volatile i32 %w, ptr %2
+  %r = select i1 %3, ptr @g, ptr getelementptr (i8, ptr @g, i64 4)
+  %x = load volatile i32, ptr %r
+  %s = select i1 %3, ptr @g, ptr getelementptr (i8, ptr @g, i64 8)
+  store i32 1, ptr %s
+  %y = load i32, ptr %s
+  store volatile i32 %y, ptr %2
+  ret void
+}
+
+; Each select would need twice as many loads as the one before.
+; CHECK-LABEL: @load_of_many_selects(
+; CHECK-NOT:   select i1 {{.*}}, i32
+; CHECK:       [[V:%.*]] = load i32, ptr %
+; CHECK-NEXT:  ret i32 [[V]]
+define i32 @load_of_many_selects(i1 %0, i1 %1, i1 %2) {
+  %s1 = select i1 %0, ptr @g, ptr getelementptr (i8, ptr @g, i64 4)
+  %s2 = select i1 %1, ptr @g, ptr getelementptr (i8, ptr @g, i64 8)
+  %s3 = select i1 %0, ptr %s2, ptr %s1
+  %s4 = select i1 %1, ptr %s3, ptr %s2
+  %s5 = select i1 %2, ptr %s4, ptr %s3
+  %s6 = select i1 %0, ptr %s5, ptr %s4
+  %s7 = select i1 %1, ptr %s6, ptr %s5
+  %s8 = select i1 %2, ptr %s7, ptr %s6
+  %s9 = select i1 %0, ptr %s8, ptr %s7
+  %v = load i32, ptr %s9
+  ret i32 %v
+}
