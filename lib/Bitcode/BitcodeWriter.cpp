@@ -908,7 +908,7 @@ void BitcodeExporter::collect() {
   value_ids.assign(f.numOps(), none);
   uint32_t num_results = 0, last_loc = 0;
   for (BlockId at : blocks) {
-    uint32_t list = f.hasRecords() ? f.recordsAt(at) : ~0u;
+    uint32_t at_start = f.recordsAt(at), after_last = ~0u;
     for (OpId op : f.ops(at)) {
       const Op &def = f[op];
       OperandRange operands = f.operands(op);
@@ -918,13 +918,13 @@ void BitcodeExporter::collect() {
       for (OpId v : operands)
         addOperand(v);
       insts.push(op);
-      if (list != ~0u && def.opc != Opcode::Phi) {
-        f.forEachRecord(list, [&](const DebugRecord &r) { addRecord(r, at); });
-        list = ~0u;
+      if (f.hasRecords()) {
+        // LLVM's LoopSimplify does not support records before a landing pad.
+        if (def.opc != Opcode::Phi && def.opc != Opcode::LandingPad)
+          for (uint32_t list : {std::exchange(at_start, ~0u), after_last})
+            f.forEachRecord(list, [&](const DebugRecord &r) { addRecord(r, at); });
+        after_last = f.recordsAfter(op);
       }
-      if (f.hasRecords())
-        if (uint32_t after = f.recordsAfter(op); after != ~0u)
-          list = after;
       if (hasResult(op))
         value_ids[op] = num_results++;
 

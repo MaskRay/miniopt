@@ -84,6 +84,32 @@ join:
   ret i32 %l
 }
 
+; The records of the phi follow the landing pad.
+; SROA-LABEL: @pad(
+; SROA:         %[[V:.*]] = phi i32
+; SROA-NEXT:    landingpad
+; SROA-NEXT:            cleanup
+; SROA-NEXT:    #dbg_value(i32 %[[V]],
+; SROA-NEXT:    #dbg_value(i32 7,
+; SROA-NEXT:    call void @use(i32 %[[V]])
+define void @pad(i32 %x) personality ptr null !dbg !81 {
+  %v = alloca i32
+    #dbg_declare(ptr %v, !83, !DIExpression(), !82)
+  store i32 1, ptr %v
+  invoke void @use(i32 1) to label %next unwind label %pad
+next:
+  store i32 %x, ptr %v
+  invoke void @use(i32 2) to label %exit unwind label %pad
+pad:
+  %l = landingpad { ptr, i32 } cleanup
+    #dbg_value(i32 7, !84, !DIExpression(), !82)
+  %w = load i32, ptr %v
+  call void @use(i32 %w)
+  resume { ptr, i32 } %l
+exit:
+  ret void
+}
+
 ; The variable t is in the bytes that stay in memory.
 ; SROA-LABEL: @parts(
 ; SROA-NEXT:    %[[SLOT:.*]] = alloca [8 x i8]
@@ -436,3 +462,7 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !78 = distinct !DISubprogram(name: "tail", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
 !79 = !DILocation(line: 1, scope: !78)
 !80 = !DILocalVariable(name: "n", scope: !78, file: !1, line: 1, type: !4)
+!81 = distinct !DISubprogram(name: "pad", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!82 = !DILocation(line: 1, scope: !81)
+!83 = !DILocalVariable(name: "v", scope: !81, file: !1, line: 1, type: !4)
+!84 = !DILocalVariable(name: "w", scope: !81, file: !1, line: 1, type: !4)
