@@ -12,6 +12,7 @@
 ; RUN: miniopt -verify -passes=tail-recursion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=TAIL
 ; RUN: miniopt -verify -passes=register-promotion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=PROMOTE
 ; RUN: miniopt -verify -passes=memory-records %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=MEMORY
+; RUN: miniopt -verify -passes=loop-vectorize %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=VECTOR
 
 ; Metadata that has only the locations of the loop keeps no empty block.
 ; CHECK-LABEL: @loop_locations(
@@ -857,6 +858,44 @@ end:
   ret void
 }
 
+; Behind the vector loop, x is not known. In it, no variable is.
+; VECTOR-LABEL: @vectors(
+; VECTOR:         #dbg_value(i64 0, ![[X:[0-9]+]],
+; VECTOR-NEXT:    #dbg_value(i32 0, ![[Y:[0-9]+]],
+; VECTOR:         #dbg_value(i32 5, ![[Z:[0-9]+]],
+; VECTOR:         %[[SUM:.*]] = phi i32
+; VECTOR-NEXT:    #dbg_value(i32 %[[SUM]], ![[Y]], !DIExpression(),
+; VECTOR-NEXT:    #dbg_value(i32 5, ![[Z]], !DIExpression(),
+; VECTOR-NEXT:    #dbg_value(i32 poison, ![[X]], !DIExpression(),
+; VECTOR-NEXT:    ret i32 %[[SUM]]
+; VECTOR:         phi <4 x i32>
+; VECTOR-NEXT:    phi <4 x i32>
+; VECTOR-NEXT:    phi i64
+; VECTOR-NEXT:    #dbg_value(i32 poison, ![[Y]], !DIExpression(),
+; VECTOR-NEXT:    #dbg_value(i32 poison, ![[Z]], !DIExpression(),
+; VECTOR-NEXT:    #dbg_value(i32 poison, ![[X]], !DIExpression(),
+define i32 @vectors(ptr %a, i64 %n) !dbg !158 {
+entry:
+    #dbg_value(i64 0, !160, !DIExpression(), !159)
+    #dbg_value(i32 0, !161, !DIExpression(), !159)
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %j, %loop ]
+  %sum = phi i32 [ 0, %entry ], [ %next, %loop ]
+    #dbg_value(i64 %i, !160, !DIExpression(), !159)
+    #dbg_value(i32 5, !162, !DIExpression(), !159)
+    #dbg_label(!155, !159)
+  %at = getelementptr inbounds i32, ptr %a, i64 %i
+  %x = load i32, ptr %at
+  %next = add i32 %sum, %x
+    #dbg_value(i32 %next, !161, !DIExpression(), !159)
+  %j = add nuw nsw i64 %i, 1
+  %c = icmp slt i64 %j, %n
+  br i1 %c, label %loop, label %exit
+exit:
+  ret i32 %next
+}
+
 @g = global i32 0
 declare void @use(i32)
 declare void @use_ptr(ptr)
@@ -1002,3 +1041,9 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !152 = !DILocalVariable(name: "y", scope: !149, file: !1, line: 1, type: !153)
 !153 = !DIBasicType(name: "short", size: 16, encoding: DW_ATE_signed)
 !154 = !DILabel(scope: !124, name: "l", file: !1, line: 1)
+!158 = distinct !DISubprogram(name: "vectors", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!159 = !DILocation(line: 1, scope: !158)
+!160 = !DILocalVariable(name: "x", scope: !158, file: !1, line: 1, type: !145)
+!161 = !DILocalVariable(name: "y", scope: !158, file: !1, line: 1, type: !4)
+!162 = !DILocalVariable(name: "z", scope: !158, file: !1, line: 1, type: !4)
+!155 = !DILabel(scope: !158, name: "l", file: !1, line: 1)

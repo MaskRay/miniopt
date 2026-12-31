@@ -1012,6 +1012,7 @@ void LoopVectorize::vectorize(Func &f, BlockId p, OpId count, uint64_t known_cou
     exit = f.splitPreds(exit, [&, at = f.predIndex(b, way_out)](uint32_t i) { return i == at; });
   for (OpId op : live_outs)
     readThroughPhi(f, op, exit, [&](UseRef u) { return !isInLoop(f, u.user) && !f.isPhiOf(u.user, exit); });
+  f.forgetRecords(b, exit, /*is_erased=*/false);
 
   const bool has_rest = !known_count || known_count % lanes, has_checks = checks.size() + steps.size();
   vector_preheader = f.addBlock();
@@ -1090,6 +1091,8 @@ void LoopVectorize::vectorize(Func &f, BlockId p, OpId count, uint64_t known_cou
                                           : emit(f, vector_body, Pred::EQ, next, done);
   branch(vector_body, is_done, middle, vector_body);
   f.setPreds(vector_body, {{vector_preheader, 0}, {vector_body, 1}});
+  // Its vectors have the variables of several iterations.
+  f.forgetRecords(b, vector_body, /*is_erased=*/false);
   f.setPreds(middle, {{vector_body, 0}});
 
   // The values after the vector loop.
