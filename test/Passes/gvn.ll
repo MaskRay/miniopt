@@ -266,14 +266,14 @@ define i32 @tbaa(ptr %0, ptr %1) {
   ret i32 %e
 }
 
-; The store writes the upper half of what the load reads.
+; The store writes the upper half of what the load reads, whatever the types say.
 ; CHECK-LABEL: @overlap
 ; CHECK-COUNT-2: load i32, ptr %0
 define i32 @overlap(ptr %0) {
-  %a = load i32, ptr %0
+  %a = load i32, ptr %0, !tbaa !1
   %p = getelementptr i8, ptr %0, i64 2
-  store i16 0, ptr %p
-  %b = load i32, ptr %0
+  store i16 0, ptr %p, !tbaa !3
+  %b = load i32, ptr %0, !tbaa !1
   %c = mul i32 %a, %b
   ret i32 %c
 }

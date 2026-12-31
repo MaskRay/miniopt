@@ -188,9 +188,9 @@ bool AliasAnalysis::mayAlias(const MemoryRef &a, const MemoryRef &b) const {
     offset_b += base_b.offset;
   }
   if (same_anchor) {
-    if (a.size && b.size &&
-        (int64_t(offset_a) >= int64_t(offset_b) ? offset_a - offset_b >= b.size : offset_b - offset_a >= a.size))
-      return false;
+    // Programs access a struct as another one with the same fields: types do not count if the overlap is known.
+    if (a.size && b.size)
+      return int64_t(offset_a) >= int64_t(offset_b) ? offset_a - offset_b < b.size : offset_b - offset_a < a.size;
   } else if (isBehind(a, b) || isBehind(b, a)) {
     return false;
   } else if (!is_same(a.object, b.object)) {
