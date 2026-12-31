@@ -83,7 +83,8 @@ bool IndVarWiden::widen(Func &f, uint32_t loop, OpId phi) {
         continue;
       if (isExtension(def)) {
         narrow[i].is_extended = true;
-      } else if ((def.opc == Opcode::Add || def.opc == Opcode::Sub || def.opc == Opcode::Mul) &&
+      } else if ((def.opc == Opcode::Add || def.opc == Opcode::Sub || def.opc == Opcode::Mul ||
+                  (def.opc == Opcode::Shl && !u.n)) &&
                  (def.flags & no_wrap) && index_of[u.user] == ~0u) {
         OpId other = f.operand(u.user, !u.n);
         if (index_of[other] != ~0u || is_invariant(other))

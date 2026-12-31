@@ -40,6 +40,43 @@ exit:
   ret i32 %j
 }
 
+; A shifted counter is wide, but not what is shifted by it.
+; CHECK-LABEL: @shift
+; CHECK:         [[N:%.*]] = sext i32 %1 to i64
+; CHECK:         [[PHI:%.*]] = phi i64
+; CHECK-NEXT:    [[LOW:%.*]] = trunc nsw i64 [[PHI]] to i32
+; CHECK-NEXT:    [[A:%.*]] = shl nsw i64 [[PHI]], 2
+; CHECK-NEXT:    call void @use64(i64 [[A]])
+; CHECK-NEXT:    [[B:%.*]] = shl nsw i64 [[PHI]], [[N]]
+; CHECK-NEXT:    call void @use64(i64 [[B]])
+; CHECK-NEXT:    [[C:%.*]] = shl nsw i32 %1, [[LOW]]
+; CHECK-NEXT:    [[CX:%.*]] = sext i32 [[C]] to i64
+; CHECK-NEXT:    call void @use64(i64 [[CX]])
+; CHECK-NEXT:    [[D:%.*]] = shl i32 [[LOW]], 2
+; CHECK-NEXT:    [[DX:%.*]] = sext i32 [[D]] to i64
+; CHECK-NEXT:    call void @use64(i64 [[DX]])
+define void @shift(i1 %0, i32 %1) {
+  br label %loop
+loop:
+  %i = phi i32 [ 0, %2 ], [ %j, %loop ]
+  %a = shl nsw i32 %i, 2
+  %ax = sext i32 %a to i64
+  call void @use64(i64 %ax)
+  %b = shl nsw i32 %i, %1
+  %bx = sext i32 %b to i64
+  call void @use64(i64 %bx)
+  %c = shl nsw i32 %1, %i
+  %cx = sext i32 %c to i64
+  call void @use64(i64 %cx)
+  %d = shl i32 %i, 2
+  %dx = sext i32 %d to i64
+  call void @use64(i64 %dx)
+  %j = add nsw i32 %i, 1
+  br i1 %0, label %exit, label %loop
+exit:
+  ret void
+}
+
 ; An extension of the counter of the outer loop in the inner one goes too. The
 ; outer counter comes from the inner one.
 ; CHECK-LABEL: @nest
