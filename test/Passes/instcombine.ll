@@ -1278,4 +1278,23 @@ define void @freezes(i8 %0, i32 %1) {
   ret void
 }
 
+; CHECK-LABEL: @bools
+; CHECK-NEXT:  %4 = icmp eq i8 %0, %1
+; CHECK-NEXT:  store i8 %0, ptr @g
+; CHECK-NEXT:  %5 = trunc nuw i32 %2 to i8
+; CHECK-NEXT:  store i8 %5, ptr @g
+define i1 @bools(i8 %0, i8 %1, i32 %2) {
+  %a = trunc nuw i8 %0 to i1
+  %b = trunc nuw i8 %1 to i1
+  %c = trunc nuw i32 %2 to i1
+  %d = zext i1 %a to i32
+  %e = zext i1 %b to i32
+  %f = icmp eq i32 %d, %e
+  %g = zext i1 %a to i8
+  store i8 %g, ptr @g
+  %h = zext i1 %c to i8
+  store i8 %h, ptr @g
+  ret i1 %f
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

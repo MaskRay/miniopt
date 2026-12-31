@@ -385,6 +385,13 @@ bool InstCombine::foldCast(Func &f, OpId op) {
     return to < from ? change(f, op, CastOfCast, Opcode::Trunc, 0, {y})
                      : change(f, op, CastOfCast, inner.opc, inner.flags & NNeg, {y});
   }
+  // The bits that the trunc removes are 0:
+  // zext (trunc nuw x) => x, trunc nuw x or zext x
+  if (def.opc == Opcode::ZExt && inner.opc == Opcode::Trunc && inner.flags & NUW) {
+    if (to == from)
+      return replace(f, op, CastOfCast, y);
+    return change(f, op, CastOfCast, to < from ? Opcode::Trunc : Opcode::ZExt, to < from ? NUW : 0, {y});
+  }
   if (def.opc == Opcode::ZExt && inner.opc == Opcode::Trunc && to == from)
     return change(f, op, MaskOfTrunc, Opcode::And, 0, {y, getInt(f, def.type, lowBits(width(f, x)))});
   // The sign bit of a zext is 0.
