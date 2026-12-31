@@ -28,10 +28,12 @@ add_library(miniopt-core STATIC
   Passes/RegisterPromotion.cpp
   Passes/SROA.cpp
   Passes/SSARepair.cpp
+  Passes/Scheduler.cpp
   Passes/Simplify.cpp
   Passes/SimplifyCFG.cpp
   Passes/TailCalls.cpp
   Passes/TailRecursion.cpp
+  Passes/VectorCosts.cpp
   Support/Parallel.cpp)
 target_include_directories(miniopt-core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(miniopt-core PRIVATE -Wall -Wextra -fno-exceptions -fno-rtti)
