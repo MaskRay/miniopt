@@ -1184,3 +1184,39 @@ define i32 @load_of_many_selects(i1 %0, i1 %1, i1 %2) {
   %v = load i32, ptr %s9
   ret i32 %v
 }
+
+; X & (X | Y) and X | (X & Y) are X, also with other orders; a third value or a
+; different op in between is not.
+; CHECK-LABEL: @absorb(
+; CHECK-NEXT:  [[E:%.*]] = or i32 %1, %2
+; CHECK-NEXT:  [[F:%.*]] = and i32 %0, [[E]]
+; CHECK-NEXT:  [[G:%.*]] = xor i32 %0, %1
+; CHECK-NEXT:  [[H:%.*]] = or i32 %0, [[G]]
+; CHECK-NEXT:  call void @use(i32 %0)
+; CHECK-NEXT:  call void @use(i32 %0)
+; CHECK-NEXT:  call void @use(i32 %0)
+; CHECK-NEXT:  call void @use(i32 %0)
+; CHECK-NEXT:  call void @use(i32 [[F]])
+; CHECK-NEXT:  call void @use(i32 [[H]])
+; CHECK-NEXT:  ret void
+define void @absorb(i32 %0, i32 %1, i32 %2) {
+  %a1 = or i32 %0, %1
+  %a = and i32 %0, %a1
+  %b1 = or i32 %1, %0
+  %b = and i32 %b1, %0
+  %c1 = and i32 %0, %1
+  %c = or i32 %c1, %0
+  %d1 = and i32 %1, %0
+  %d = or i32 %0, %d1
+  %e = or i32 %1, %2
+  %f = and i32 %0, %e
+  %g = xor i32 %0, %1
+  %h = or i32 %0, %g
+  call void @use(i32 %a)
+  call void @use(i32 %b)
+  call void @use(i32 %c)
+  call void @use(i32 %d)
+  call void @use(i32 %f)
+  call void @use(i32 %h)
+  ret void
+}

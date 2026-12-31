@@ -188,6 +188,15 @@ OpId Simplifier::simplifyBinary(OpId op) {
     default:
       break;
     }
+  // X & (X | Y), X | (X & Y).
+  if (def.opc == Opcode::And || def.opc == Opcode::Or) {
+    const Opcode dual = def.opc == Opcode::And ? Opcode::Or : Opcode::And;
+    auto absorbs = [&](OpId a, OpId b) { return f[b].opc == dual && (f.operand(b, 0) == a || f.operand(b, 1) == a); };
+    if (absorbs(x, y))
+      return x;
+    if (absorbs(y, x))
+      return y;
+  }
   // (a - b) + b, (a + b) - b, (a ^ b) ^ b.
   auto other = [&](OpId v, Opcode opc, OpId known) {
     if (f[v].opc != opc)
