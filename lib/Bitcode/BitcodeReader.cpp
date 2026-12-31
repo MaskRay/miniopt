@@ -952,6 +952,8 @@ uint32_t Bitcode::callId(const Call &c) {
     i.signature = signatureId(c.function_type, c.calling_conv);
     if (c.callee < globals.size())
       i.callee = c.callee;
+    if (i.kind == Intrinsic::Memcpy && nameOf(c.callee) == "llvm.memcpy.p0.p0.i64")
+      info.memcpy_symbol = c.callee;
     info.calls.push(i);
   }
   return new_id;

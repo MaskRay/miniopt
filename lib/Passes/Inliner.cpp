@@ -206,8 +206,12 @@ void Inliner::summarize(Func &g) {
   marks.assign(temp, g.numOps(), 0);
   mark = 0;
   for (uint32_t i = 0; i != g.num_args; ++i) {
-    s.is_fixed |= (g[OpId(i)].flags & ByVal) != 0;
     s.savings.push(savingOf(g, OpId(i)));
+    if (g[OpId(i)].flags & ByVal) {
+      const uint32_t size = g.dereferenceable(OpId(i));
+      s.is_fixed |= m.memcpy_symbol == none || !size || size == UINT32_MAX;
+      s.stack_size += size;
+    }
   }
 }
 
@@ -223,7 +227,7 @@ bool Inliner::evaluate(const Func &f, OpId call, const Func &g, const InlineSumm
   is_visited.assign(temp, g.numBlocks(), false);
   taken.assign(temp, g.numBlocks(), BlockId::None);
   for (uint32_t i = 0; i != g.num_args; ++i)
-    if (OpId v = f.operand(call, i); isConstant(f[v].opc))
+    if (OpId v = f.operand(call, i); isConstant(f[v].opc) && !(g[OpId(i)].flags & ByVal))
       known[OpId(i)] = scratch.getConst(f[v].opc, f[v].type, f.constBits(v), f[v].flags);
   auto value_of = [&](OpId v) {
     if (isConstant(g[v].opc) && known[v] == OpId::None)
@@ -314,6 +318,9 @@ bool Inliner::isWorthwhile(const Func &f, const Site &site, uint32_t callee, con
   for (uint32_t i = 0; i != g.num_args; ++i) {
     OpId v = f.operand(site.call, i);
     const InlineSummary::Saving &saving = s.savings[i];
+    // The call copies up to 8 words with a load and a store each.
+    if (g[OpId(i)].flags & ByVal)
+      saved += 2 * inst_cost * int(std::min((g.dereferenceable(OpId(i)) + 7ull) / 8, 8ull));
     if (isConstant(f[v].opc)) {
       saved_at_most += saving.if_constant;
       continue;
@@ -434,6 +441,18 @@ void Inliner::addResumes(Func &f, BlockId pad, uint32_t edge) {
   }
 }
 
+// Copies the `size` bytes at `v` to a new slot before `call`.
+OpId Inliner::copyByVal(Func &f, OpId call, OpId v, uint32_t size, unsigned align) {
+  const TypeId ptr = f[v].type;
+  OpId slot = f.insert(f.first(BlockId(0)), Opcode::Alloca, ptr, align, {}, uint32_t(m.getBytesType(size)));
+  OpId callee = f.getConst(Opcode::ConstSymbol, ptr, uint64_t(m.memcpy_symbol) << 32);
+  // The alignment of `v` is not known.
+  f.insert(call, Opcode::Call, f.void_type, 0,
+           {slot, v, getInt(f, m.getIntType(64), size), getInt(f, m.getIntType(1), 0), callee},
+           m.getMemIntrinsic(Intrinsic::Memcpy, align, 0));
+  return slot;
+}
+
 void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const InlineSummary &s) {
   const Func &g = graph[callee];
   const OpId call = site.call;
@@ -447,8 +466,11 @@ void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const Inlin
   call_loc = f.attachments[call].loc;
   last_loc = {0, 0};
   call_copies.clear();
-  for (uint32_t i = 0; i != g.num_args; ++i)
-    copies[OpId(i)] = f.operand(call, i);
+  for (uint32_t i = 0; i != g.num_args; ++i) {
+    const Op &arg = g[OpId(i)];
+    OpId v = f.operand(call, i);
+    copies[OpId(i)] = arg.flags & ByVal ? copyByVal(f, call, v, g.dereferenceable(OpId(i)), arg.flags & AlignMask) : v;
+  }
 
   for (uint32_t i = 0; i != g.num_args && !is_evaluated; ++i)
     if (isConstant(f[f.operand(call, i)].opc) && s.savings[i].if_constant)

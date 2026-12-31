@@ -605,7 +605,10 @@ void BitcodeImporter::createArgs() {
         flags |= NoAlias;
       if (by_val)
         flags |= ByVal;
-      size = by_val ? b.allocSize(by_val->value) : dereferenceable ? dereferenceable->value : 0;
+      if (by_val && value_types[i] == b.ptr_type)
+        size = b.allocSize(by_val->value);
+      else if (!by_val && dereferenceable)
+        size = dereferenceable->value;
     }
     OpId op = out->create(Opcode::Arg, type, flags, {}, i);
     out->setDereferenceable(op, std::min<uint64_t>(size, UINT32_MAX));

@@ -660,6 +660,7 @@ class Inliner : Pass {
   uint32_t copyLoc(Func &f, const Func &g, uint32_t loc);
   OpId getCopy(Func &f, const Func &g, OpId v);
   OpId copyOp(Func &f, const Func &g, OpId op, Opcode opc);
+  OpId copyByVal(Func &f, OpId call, OpId v, uint32_t size, unsigned align);
   BlockId landingPadBody(Func &f, BlockId pad);
   void addResumes(Func &f, BlockId pad, uint32_t edge);
   void inlineCall(Func &f, const Site &site, uint32_t callee, const InlineSummary &s);

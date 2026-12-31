@@ -272,6 +272,8 @@ public:
   // Tag 0 is none.
   OwnedVec<TBAATag> tbaa_tags;
   uint32_t errno_tag = 0;
+  // The symbol of llvm.memcpy.p0.p0.i64, or ~0 if nothing calls it.
+  uint32_t memcpy_symbol = ~0u;
   // What the metadata of the branches back says about their loops, by
   // Attachment::meta.
   struct LoopFacts {
