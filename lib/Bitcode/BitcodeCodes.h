@@ -157,6 +157,7 @@ enum MetadataCode : unsigned {
 enum MetadataKind : unsigned {
   KindDbg = 0,
   KindTBAA = 1,
+  KindProf = 2,
   KindAliasScope = 7,
   KindNoAlias = 8,
   KindLoop = 18,

@@ -227,7 +227,7 @@ define void @mismatch(i32 %0, i8 %1, ptr %2, i64 %3, i64 %4) {
 ; CHECK-NEXT:  call
 ; CHECK-NEXT:  select i1 %0, i32 %2, i32 %1
 ; CHECK-NEXT:  call
-; CHECK-NEXT:  br i1 %0, label %[[F:.*]], label %[[E:.*]]
+; CHECK-NEXT:  br i1 %0, label %[[F:.*]], label %[[E:.*]], !prof ![[SWAPPED:[0-9]+]]
 ; CHECK:       [[E]]:
 ; CHECK-NEXT:  call void @use(i32 1)
 define void @bool(i1 %0, i32 %1, i32 %2, double %3, double %4) {
@@ -257,7 +257,7 @@ b:
   %not = xor i1 %0, true
   %w = select i1 %not, i32 %1, i32 %2
   call void @use(i32 %w)
-  br i1 %not, label %e, label %f
+  br i1 %not, label %e, label %f, !prof !0
 e:
   call void @use(i32 1)
   ret void
@@ -265,7 +265,7 @@ f:
   ret void
 }
 
-; The comparison has another use; the branch weights would have to move.
+; The comparison has another use; the metadata would be lost.
 ; CHECK-LABEL: @keep
 ; CHECK:       [[C:%.*]] = icmp slt i32 %0, %1
 ; CHECK:       [[N:%.*]] = xor i1 [[C]], true
@@ -274,7 +274,7 @@ define void @keep(i32 %0, i32 %1) {
   %c = icmp slt i32 %0, %1
   call void @use1(i1 %c)
   %n = xor i1 %c, true
-  br i1 %n, label %e, label %f, !prof !0
+  br i1 %n, label %e, label %f, !unpredictable !1
 e:
   call void @use(i32 1)
   ret void
@@ -370,7 +370,8 @@ define void @float(double %0) {
   ret void
 }
 
-!0 = !{!"branch_weights", i32 1, i32 9}
+!0 = !{!"branch_weights", i32 1, i32 3}
+!1 = !{}
 
 ; pow (X, 2) may set errno.
 ; CHECK-LABEL: @power
@@ -1220,3 +1221,5 @@ define void @absorb(i32 %0, i32 %1, i32 %2) {
   call void @use(i32 %h)
   ret void
 }
+
+; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

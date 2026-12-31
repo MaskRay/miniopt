@@ -303,11 +303,16 @@ class BitcodeExporter {
   void numberNodes(uint32_t first);
   void writeNodes(BitWriter &out);
   uint32_t finalId(uint32_t node) { return node < b.numModuleNodes() ? node : *slotOf(node) - 1; }
+  // The code MDStrings is the string branch_weights.
   uint32_t addNode(uint32_t code, std::span<const uint64_t> fields, bool is_distinct = false);
+  bool isString(uint32_t node) const {
+    return node < first_new ? b.isString(node) : new_nodes[node - first_new].code == MDStrings;
+  }
   Location baseLocation(uint32_t id) const;
   Location location(uint32_t id);
   uint32_t callNode(uint32_t call);
   uint32_t locationNode(const Location &l);
+  uint32_t weightsNode(uint32_t probability);
   uint32_t subprogramOf(uint32_t location);
   uint32_t loopId(uint32_t id, uint32_t loc);
   void addRecord(const DebugRecord &r, BlockId at);
@@ -575,7 +580,7 @@ void BitcodeExporter::requireAll(uint32_t node) {
     if (*slot && *slot != wanted)
       continue;
     *slot = none;
-    if (v.node < first_new && b.isString(v.node)) {
+    if (isString(v.node)) {
       strings.push(v.node);
       continue;
     }
@@ -604,7 +609,9 @@ void BitcodeExporter::writeNodes(BitWriter &out) {
     static constexpr AbbrevOp strings_abbrev[] = {
         {AbbrevOp::Literal, MDStrings}, {AbbrevOp::VBR, 6}, {AbbrevOp::VBR, 6}, {AbbrevOp::Blob}};
     out.defineAbbrev(strings_abbrev);
-    auto text_of = [&](uint32_t n) {
+    auto text_of = [&](uint32_t n) -> std::string_view {
+      if (n >= first_new)
+        return "branch_weights";
       const Bitcode::Body &owner = b.bodies[b.ownerOf(n)];
       return owner.strings[n - owner.first_node];
     };
@@ -630,7 +637,7 @@ void BitcodeExporter::writeNodes(BitWriter &out) {
     fields.clear();
     std::span<uint64_t> f = fields.slice(fields.append(fieldsOf(n, code)));
     if (n >= first_new && code == MDValue)
-      f[1] = idOf(OpId(f[1]));
+      f[1] = f[1] >= first_constant ? constant_numbers[f[1] - first_constant] : idOf(OpId(f[1]));
     forEachNode(code, f, [&](uint64_t &x, unsigned plus_one) {
       if (x >= plus_one)
         x = finalId(x - plus_one) + plus_one;
@@ -686,6 +693,17 @@ uint32_t BitcodeExporter::callNode(uint32_t call) {
 uint32_t BitcodeExporter::locationNode(const Location &l) {
   uint64_t f[] = {0, l.line, l.column, l.scope, l.inlined_at, l.is_implicit, l.atom >> 3, l.atom & 7};
   return addNode(MDLocation, f);
+}
+
+// The !prof metadata of a branch.
+uint32_t BitcodeExporter::weightsNode(uint32_t probability) {
+  OwnedVec<uint64_t> f;
+  f.push(addNode(MDStrings, {}) + uint64_t(1));
+  for (uint32_t weight : {probability, invertProbability(probability)}) {
+    uint64_t value[] = {b.int32_type, first_constant + addInteger(b.int32_type, weight)};
+    f.push(addNode(MDValue, value) + uint64_t(1));
+  }
+  return addNode(MDNode, f);
 }
 
 // The function that has the code of a node that is a location.
@@ -943,6 +961,8 @@ void BitcodeExporter::collect() {
       uint32_t inst = insts.size() - 1;
       if ((def.opc == Opcode::Load || def.opc == Opcode::Store) && def.extra)
         attachments.push({inst, KindTBAA, b.tag_nodes[def.extra]});
+      if (def.opc == Opcode::CondBr && def.extra)
+        attachments.push({inst, KindProf, weightsNode(def.extra)});
       if (a.meta) {
         Slice s = b.metadata_lists[a.meta];
         for (uint32_t i = 0; i != s.size; i += 2) {

@@ -33,7 +33,7 @@ define i32 @integer(i32 %a, i32 %b) {
   %14 = freeze i32 %13
   %15 = icmp samesign ult i32 %14, poison
   %16 = icmp sge i32 %14, %a
-  %17 = select i1 %15, i1 %16, i1 false
+  %17 = select i1 %15, i1 %16, i1 false, !prof !9
   %18 = zext nneg i1 %17 to i32
   %19 = sext i32 %18 to i64
   %20 = trunc nuw nsw i64 %19 to i32
@@ -160,5 +160,5 @@ attributes #0 = { nounwind }
 !6 = !{!"any pointer", !2, i64 0}
 !7 = !{}
 !8 = !{i64 16}
-!9 = !{!"branch_weights", i32 1, i32 100}
+!9 = !{!"branch_weights", i32 536870912, i32 1610612736}
 !10 = !{i32 0, i32 9}

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Support/Vec.h"
+#include <algorithm>
 #include <bit>
 #include <iterator>
 #include <string>
@@ -86,6 +87,7 @@ private:
 public:
   // Constants: high half of the bits. Alloca: allocated type. Load, Store:
   // TBAA tag. GEP: scale of the index. Call, Invoke: call info. Arg: number.
+  // CondBr: the probability of its first successor.
   // ExtractValue, InsertValue, ShuffleVector: first of flags words.
   uint32_t extra = 0;
   BlockId block = BlockId::None;
@@ -99,6 +101,14 @@ public:
   uint32_t numOperands() const { return operand_count; }
 };
 static_assert(sizeof(Op) == 32);
+
+// Probabilities are multiples of 2^-31, of which 0 is one that is not known, and never certain.
+constexpr uint32_t certain = 1u << 31;
+constexpr uint32_t toProbability(uint32_t weight, uint32_t other_weight) {
+  const uint64_t sum = uint64_t(weight) + other_weight;
+  return sum ? std::clamp<uint64_t>((uint64_t(weight) << 31) / sum, 1, certain - 1) : 0;
+}
+constexpr uint32_t invertProbability(uint32_t p) { return p ? certain - p : 0; }
 
 enum class TypeKind : uint8_t { Void, Int, Float, Ptr, Vector, Struct, Bytes, Other };
 
@@ -130,6 +140,8 @@ enum class Intrinsic : uint8_t {
   Memset,
   FMulAdd,
   FAbs,
+  Expect,
+  ExpectWithProbability,
   // Functions of the C library; pow is the one with double.
   Pow,
   Strlen,
@@ -276,6 +288,8 @@ public:
   uint32_t errno_tag = 0;
   // The symbol of llvm.memcpy.p0.p0.i64, or ~0 if nothing calls it.
   uint32_t memcpy_symbol = ~0u;
+  // Something calls llvm.expect.
+  bool has_expect = false;
   // What the metadata of the branches back says about their loops, by
   // Attachment::meta.
   struct LoopFacts {

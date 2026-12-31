@@ -242,7 +242,7 @@ bool SimplifyCFG::skipBranchOnPhi(Func &f, BlockId b) {
     const BlockId p = f.preds(b)[i], succs[] = {f.succs(b)[0], f.succs(b)[1]};
     if (f[f.last(p)].opc != Opcode::Br)
       continue;
-    const OpId value = f.operand(cond, i), copy = f.create(Opcode::CondBr, f[t].type, 0, {&value, 1});
+    const OpId value = f.operand(cond, i), copy = f.create(Opcode::CondBr, f[t].type, 0, {&value, 1}, f[t].extra);
     f.attachments[copy] = f.attachments[t];
     f.erase(f.last(p));
     f.append(p, copy);
@@ -302,6 +302,9 @@ bool SimplifyCFG::canSpeculate(Func &f, BlockId b, BlockId pred, BlockId succ, u
 bool SimplifyCFG::foldToSelect(Func &f, BlockId b) {
   OpId t = f.last(b);
   if (f[t].opc != Opcode::CondBr)
+    return false;
+  // A branch that is predicted costs less than waiting for the condition. The limit is LLVM's.
+  if (const uint32_t p = f[t].extra; p && std::max(p, invertProbability(p)) > certain / 100 * 99)
     return false;
   BlockId way[2] = {f.succs(b)[0], f.succs(b)[1]};
   if (way[0] == way[1] || way[0] == b || way[1] == b)

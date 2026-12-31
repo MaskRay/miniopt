@@ -23,6 +23,7 @@ add_library(miniopt-core STATIC
   Passes/LoopUnroll.cpp
   Passes/LoopVectorize.cpp
   Passes/Loops.cpp
+  Passes/LowerExpect.cpp
   Passes/Mem2Reg.cpp
   Passes/Memory.cpp
   Passes/MemoryRecords.cpp

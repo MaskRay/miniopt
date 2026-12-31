@@ -90,7 +90,7 @@ void LoopRotate::rotate(Func &f, uint32_t loop) {
   f.removePred(h, entry);
   if (!enters) {
     OpId operand[] = {cond};
-    OpId test = f.create(Opcode::CondBr, f[t].type, f[t].flags, operand);
+    OpId test = f.create(Opcode::CondBr, f[t].type, f[t].flags, operand, f[t].extra);
     f.attachments[test].loc = f.attachments[t].loc;
     f.erase(br);
     f.append(p, test);

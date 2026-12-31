@@ -341,12 +341,12 @@ f:
 ; %p and %q only jump to %m, and get its branch. %x and %y have one already.
 ; CHECK-LABEL: @copied
 ; CHECK:         [[P:%.*]] = icmp slt i32 %1, %2
-; CHECK-NEXT:    br i1 [[P]], label %[[T:.*]], label %[[F:.*]], !prof
+; CHECK-NEXT:    br i1 [[P]], label %[[T:.*]], label %[[F:.*]], !prof ![[W:[0-9]+]]
 ; CHECK:         call void @use(i32 2)
-; CHECK-NEXT:    br i1 %3, label %[[T]], label %[[F]], !prof
+; CHECK-NEXT:    br i1 %3, label %[[T]], label %[[F]], !prof ![[W]]
 ; CHECK:         [[C:%.*]] = phi i1 [ %4, %{{.*}} ], [ %3, %{{.*}} ]{{$}}
 ; CHECK-NEXT:    [[V:%.*]] = phi i32
-; CHECK-NEXT:    br i1 [[C]], label %[[T]], label %[[F]], !prof
+; CHECK-NEXT:    br i1 [[C]], label %[[T]], label %[[F]], !prof ![[W]]
 ; CHECK:       [[T]]:
 ; CHECK-NEXT:    [[W:%.*]] = phi i32 [ [[V]], %{{.*}} ], [ {{[12]}}0, %{{.*}} ], [ {{[12]}}0, %{{.*}} ]
 ; CHECK-NEXT:    call void @use(i32 [[W]])
@@ -701,3 +701,31 @@ e:
   ret i32 %r
 }
 !11 = !{!"branch_weights", i32 1, i32 9}
+
+; A select waits for a condition that a branch predicts.
+; CHECK-LABEL: @predicted(
+; CHECK-NEXT:    br i1 %0, {{.*}}, !prof
+; CHECK:         phi i32
+; CHECK-NEXT:    select i1 %1, i32 %2, i32
+; CHECK-NEXT:    br i1 %1, {{.*}}, !prof
+define i32 @predicted(i1 %0, i1 %1, i32 %2, i32 %3) {
+  br i1 %0, label %a, label %b, !prof !12
+a:
+  br label %b
+b:
+  %x = phi i32 [ %2, %a ], [ %3, %4 ]
+  br i1 %1, label %c, label %d, !prof !13
+c:
+  br label %d
+d:
+  %y = phi i32 [ %2, %c ], [ %x, %b ]
+  br i1 %1, label %e, label %f, !prof !14
+e:
+  br label %f
+f:
+  %z = phi i32 [ %2, %e ], [ %y, %d ]
+  ret i32 %z
+}
+!12 = !{!"branch_weights", i32 1, i32 100}
+!13 = !{!"branch_weights", !"expected", i32 1, i32 98}
+!14 = !{!"branch_weights", !"expected", i32 2000, i32 1}

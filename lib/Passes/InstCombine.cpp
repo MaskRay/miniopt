@@ -799,12 +799,12 @@ bool InstCombine::foldCall(Func &f, OpId op) {
 
 bool InstCombine::foldBranch(Func &f, OpId op) {
   OpId x = matchNot(f, m, f.operand(op, 0));
-  // Branch weights would have to change places too.
+  // The metadata would be lost.
   if (x == OpId::None || f.attachments[op].meta)
     return false;
   const uint32_t swapped[] = {1, 0};
   f.keepSuccs(f[op].block, swapped);
-  return change(f, op, BranchNot, Opcode::CondBr, 0, {x});
+  return change(f, op, BranchNot, Opcode::CondBr, 0, {x}, invertProbability(f[op].extra));
 }
 
 // Returns whether `op` is another op now, or is gone.

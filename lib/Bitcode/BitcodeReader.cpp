@@ -954,6 +954,7 @@ uint32_t Bitcode::callId(const Call &c) {
       i.callee = c.callee;
     if (i.kind == Intrinsic::Memcpy && nameOf(c.callee) == "llvm.memcpy.p0.p0.i64")
       info.memcpy_symbol = c.callee;
+    info.has_expect |= i.kind == Intrinsic::Expect || i.kind == Intrinsic::ExpectWithProbability;
     info.calls.push(i);
   }
   return new_id;
@@ -1036,6 +1037,10 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
     i.kind = Intrinsic::FMulAdd;
   else if (is_named("llvm.fabs"))
     i.kind = Intrinsic::FAbs;
+  else if (is_named("llvm.expect.with.probability"))
+    i.kind = Intrinsic::ExpectWithProbability;
+  else if (is_named("llvm.expect"))
+    i.kind = Intrinsic::Expect;
   for (auto [prefix, kind] : mem_intrinsics)
     if (is_named(prefix)) {
       // Those with a constant size or with atomic elements have names of their own.
@@ -1083,9 +1088,13 @@ bool Bitcode::readMetadataKinds(BitReader &r) {
   return readBlock(r, [&](unsigned, std::span<const uint64_t> f, uint64_t) {
     if (f.empty())
       return false;
-    static constexpr std::pair<uint64_t, std::string_view> known[] = {
-        {KindDbg, "dbg"},         {KindTBAA, "tbaa"},      {KindAliasScope, "alias.scope"},
-        {KindNoAlias, "noalias"}, {KindLoop, "llvm.loop"}, {KindAbsoluteSymbol, "absolute_symbol"}};
+    static constexpr std::pair<uint64_t, std::string_view> known[] = {{KindDbg, "dbg"},
+                                                                      {KindTBAA, "tbaa"},
+                                                                      {KindProf, "prof"},
+                                                                      {KindAliasScope, "alias.scope"},
+                                                                      {KindNoAlias, "noalias"},
+                                                                      {KindLoop, "llvm.loop"},
+                                                                      {KindAbsoluteSymbol, "absolute_symbol"}};
     for (auto [id, name] : known)
       if (f[0] == id && !isText(f.subspan(1), name))
         return false;
@@ -1093,7 +1102,8 @@ bool Bitcode::readMetadataKinds(BitReader &r) {
   });
 }
 
-constexpr std::string_view loop_width = "llvm.loop.vectorize.width", loop_progress = "llvm.loop.mustprogress";
+constexpr std::string_view loop_width = "llvm.loop.vectorize.width", loop_progress = "llvm.loop.mustprogress",
+                           branch_weights = "branch_weights";
 
 bool Bitcode::readMetadata(BitReader &r) {
   uint64_t index_begin = 0;
@@ -1106,7 +1116,9 @@ bool Bitcode::readMetadata(BitReader &r) {
         return false;
       num_strings = f[0];
       std::string_view text(reinterpret_cast<const char *>(r.blob.data()), r.blob.size());
-      if (text.find("llvm.loop.") != text.npos) {
+      // memmem looks at fewer bytes than find().
+      auto contains = [&](std::string_view s) { return memmem(text.data(), text.size(), s.data(), s.size()); };
+      if (contains("llvm.loop.") || contains(branch_weights)) {
         BitReader lengths(r.blob.first(f[1]));
         for (uint64_t i = 0, at = f[1]; i != num_strings && at <= text.size(); ++i) {
           uint64_t size = lengths.readVBR(6);
@@ -1116,11 +1128,13 @@ bool Bitcode::readMetadata(BitReader &r) {
             width_string = i;
           else if (text.substr(at, size) == loop_progress)
             progress_string = i;
+          else if (text.substr(at, size) == branch_weights)
+            weights_string = i;
           at += size;
         }
       }
       // LLVM's isInterposable() depends on this flag.
-      return text.find("SemanticInterposition") == text.npos;
+      return !contains("SemanticInterposition");
     }
     case MDIndexOffset:
       if (f.size() != 2 || index_begin)
@@ -1253,19 +1267,32 @@ uint32_t Bitcode::tagId(uint32_t node) {
   return id;
 }
 
+bool Bitcode::beginsWith(std::span<const uint64_t> node, std::string_view s, uint32_t in_module) const {
+  if (node.empty() || !node[0] || !isString(node[0] - 1))
+    return false;
+  const uint32_t name = node[0] - 1, owner = ownerOf(name);
+  return owner == none ? name == in_module : bodies[owner].strings[name - bodies[owner].first_node] == s;
+}
+
 void Bitcode::addLoopFacts(uint32_t n, ModuleInfo::LoopFacts &facts) const {
   OwnedVec<uint64_t> f;
-  if (readNode(n, f) != MDNode || f.empty() || !f[0] || !isString(f[0] - 1))
+  if (readNode(n, f) != MDNode)
     return;
-  uint32_t name = f[0] - 1, owner = ownerOf(name);
-  auto is_named = [&](std::string_view s, uint32_t in_module) {
-    return owner == none ? name == in_module : bodies[owner].strings[name - bodies[owner].first_node] == s;
-  };
   int64_t width;
   if (f.size() == 1)
-    facts.is_finite |= is_named(loop_progress, progress_string);
-  else if (f.size() == 2 && f[1] && is_named(loop_width, width_string))
+    facts.is_finite |= beginsWith(f, loop_progress, progress_string);
+  else if (f.size() == 2 && beginsWith(f, loop_width, width_string))
     facts.is_scalar |= isIntegerNode(f[1], width) && width == 1;
+}
+
+uint32_t Bitcode::probabilityOf(uint32_t n) const {
+  OwnedVec<uint64_t> f;
+  int64_t weight, other_weight;
+  // The last two fields are the weights. "expected" may be before them.
+  if (readNode(n, f) != MDNode || f.size() < 3 || f.size() > 4 || !beginsWith(f, branch_weights, weights_string) ||
+      !isIntegerNode(f[f.size() - 2], weight) || !isIntegerNode(f[f.size() - 1], other_weight))
+    return 0;
+  return toProbability(weight, other_weight);
 }
 
 uint32_t Bitcode::metadataId(std::span<const uint64_t> list) {

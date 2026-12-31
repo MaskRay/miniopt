@@ -733,6 +733,24 @@ done:
   ret void
 }
 
+; The first call runs once in 101 times, the second once in 11 times.
+; CHECK-LABEL: define void @rare_branch(
+; CHECK:         call void @medium(i32 1)
+; CHECK:         call void @use_int(i32 2)
+define void @rare_branch(i1 %0, i1 %1) {
+  br i1 %0, label %a, label %b, !prof !28
+a:
+  call void @medium(i32 1)
+  br label %b
+b:
+  br i1 %1, label %d, label %c, !prof !29
+c:
+  call void @medium(i32 2)
+  br label %d
+d:
+  ret void
+}
+
 define void @cold_function() cold {
   call void @medium(i32 6)
   call void @medium(i32 6)
@@ -1009,3 +1027,5 @@ define void @loop_caller() !dbg !21 {
 !25 = distinct !{!25, !26}
 !26 = distinct !{!26, i1 false}
 !27 = !{i32 1}
+!28 = !{!"branch_weights", i32 1, i32 100}
+!29 = !{!"branch_weights", i32 10, i32 1}

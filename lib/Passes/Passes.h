@@ -419,6 +419,17 @@ public:
   bool run(Func &f);
 };
 
+// Gives the branches the probabilities that the source says with
+// __builtin_expect, and removes the calls of llvm.expect.
+class LowerExpect : Pass {
+  void markPhi(Func &f, OpId phi, uint64_t expected, uint32_t p);
+  void lower(Func &f, OpId op, OpId expected, uint32_t p);
+
+public:
+  using Pass::Pass;
+  bool run(Func &f);
+};
+
 // Replaces a call of the function itself just before it returns by a branch to
 // its start. A value that is added to the result of the call, or multiplied or
 // the like, goes to an accumulator, which each return adds to its value.

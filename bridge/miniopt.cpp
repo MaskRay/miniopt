@@ -27,11 +27,11 @@ using namespace miniopt;
 #define OPTIONS_STRUCT_DEFS
 #include "MinioptOptions.inc"
 
-const char *const default_passes[] = {"inline",         "sroa",        "simplifycfg",   "tail-recursion",
-                                      "loop-rotate",    "loop-unroll", "sroa",          "instcombine",
-                                      "jump-threading", "gvn",         "licm",          "register-promotion",
-                                      "indvar-widen",   "simplifycfg", "loop-deletion", "loop-vectorize",
-                                      "simplifycfg",    "tail-calls",  "memory-records"};
+const char *const default_passes[] = {"lower-expect",       "inline",         "sroa",        "simplifycfg",
+                                      "tail-recursion",     "loop-rotate",    "loop-unroll", "sroa",
+                                      "instcombine",        "jump-threading", "gvn",         "licm",
+                                      "register-promotion", "indvar-widen",   "simplifycfg", "loop-deletion",
+                                      "loop-vectorize",     "simplifycfg",    "tail-calls",  "memory-records"};
 
 static void check(const Func &f, const ModuleInfo &m, StringRef name, StringRef when) {
   std::string error = verify(f, m);
@@ -64,6 +64,7 @@ struct NamedPass {
   void (*run)(PassContext &c, Func &f);
 };
 constexpr NamedPass all_passes[] = {
+    {"lower-expect", run<LowerExpect>},
     {"inline", run<Inliner>},
     {"sroa", run<SROA>},
     {"simplifycfg", run<SimplifyCFG>},

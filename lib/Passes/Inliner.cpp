@@ -6,7 +6,8 @@
 
 namespace miniopt {
 // Propagates frequencies from the entry: the ways on from a block are equally
-// likely, except those that end the program or unwind, which count as never.
+// likely if nothing is known, except those that end the program or unwind,
+// which count as never.
 void Inliner::estimateFrequencies(Func &f) {
   li.require(f, dt);
   const uint32_t num = dt.rpo.size();
@@ -37,17 +38,24 @@ void Inliner::estimateFrequencies(Func &f) {
       loop_edges[loop].entry = frequency[i];
       frequency[i] *= loop_iterations;
     }
-    uint32_t num_inside = 0;
-    for (BlockId s : f.succs(dt.rpo[i]))
-      num_inside += !is_dead_end[dt.number[s]] && left_loop(i, dt.number[s]) == LoopInfo::none;
-    for (BlockId s : f.succs(dt.rpo[i])) {
-      uint32_t to = dt.number[s];
+    const Op &t = f[f.last(dt.rpo[i])];
+    const uint32_t probability = t.opc == Opcode::CondBr ? t.extra : 0;
+    BlockRange succs = f.succs(dt.rpo[i]);
+    auto weight_of = [&](uint32_t j) {
+      return !probability ? 1 : float(j ? invertProbability(probability) : probability) / certain;
+    };
+    float inside = 0;
+    for (uint32_t j = 0; j != succs.size(); ++j)
+      if (const uint32_t to = dt.number[succs[j]]; !is_dead_end[to] && left_loop(i, to) == LoopInfo::none)
+        inside += weight_of(j);
+    for (uint32_t j = 0; j != succs.size(); ++j) {
+      const uint32_t to = dt.number[succs[j]];
       if (to <= i || is_dead_end[to])
         continue;
       if (uint32_t left = left_loop(i, to); left != LoopInfo::none)
         frequency[to] += loop_edges[left].entry / loop_edges[left].num_exits;
       else
-        frequency[to] += frequency[i] / num_inside;
+        frequency[to] += frequency[i] * weight_of(j) / inside;
     }
   }
 }

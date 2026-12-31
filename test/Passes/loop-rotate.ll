@@ -10,11 +10,11 @@ declare void @llvm.experimental.noalias.scope.decl(metadata)
 ; CHECK-LABEL: @basic
 ; CHECK-NEXT:    [[D:%.*]] = udiv i32 %0, %1
 ; CHECK-NEXT:    [[C:%.*]] = icmp slt i32 0, [[D]]
-; CHECK-NEXT:    br i1 [[C]], label %[[PRE:.*]], label %[[EXIT:.*]]
+; CHECK-NEXT:    br i1 [[C]], label %[[PRE:.*]], label %[[EXIT:.*]], !prof ![[W:[0-9]+]]
 ; CHECK:       [[TEST:.*]]:
 ; CHECK-NEXT:    [[I:%.*]] = phi i32 [ [[I2:%.*]], %[[BODY:.*]] ]
 ; CHECK-NEXT:    [[C2:%.*]] = icmp slt i32 [[I]], [[D]]
-; CHECK-NEXT:    br i1 [[C2]], label %[[BODY]], label %[[EXIT]]
+; CHECK-NEXT:    br i1 [[C2]], label %[[BODY]], label %[[EXIT]], !prof ![[W]]
 ; CHECK:       [[BODY]]:
 ; CHECK-NEXT:    [[B:%.*]] = phi i32 [ 0, %[[PRE]] ], [ [[I]], %[[TEST]] ]
 ; CHECK-NEXT:    call void @use(i32 [[B]])
@@ -31,7 +31,7 @@ test:
   %i = phi i32 [ 0, %2 ], [ %i2, %body ]
   %d = udiv i32 %0, %1
   %c = icmp slt i32 %i, %d
-  br i1 %c, label %body, label %exit
+  br i1 %c, label %body, label %exit, !prof !3
 body:
   call void @use(i32 %i)
   %i2 = add i32 %i, 1
@@ -167,3 +167,4 @@ exit:
 !0 = !{!1}
 !1 = distinct !{!1, !2}
 !2 = distinct !{!2}
+!3 = !{!"branch_weights", i32 9, i32 1}

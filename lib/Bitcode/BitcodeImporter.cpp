@@ -1174,6 +1174,11 @@ OpId BitcodeImporter::createOp(uint32_t n, BlockId at) {
       // It may name a function that goes, for which LLVM wants null in the node.
       if (kind == KindInlineHistory)
         continue;
+      if (kind == KindProf && i.code == InstBr && f.size() > 1)
+        if (const uint32_t p = b.probabilityOf(attachments[j + 1])) {
+          (*out)[id].extra = p;
+          continue;
+        }
       if (kind == KindLoop) {
         // Without debug info, a loop that has only locations has no metadata.
         b.readNode(attachments[j + 1], node);
