@@ -1206,3 +1206,48 @@ define i32 @search_limit(ptr noalias %p, ptr noalias %a) {
 }
 
 !12 = !{i32 0, i32 9}
+
+; What a select with null says about null is its condition, if the other value is not null.
+; CHECK-LABEL: @select_or_null
+; CHECK:         br i1 %1, label
+; CHECK:         [[N:%.*]] = xor i1 %1, true
+; CHECK-NEXT:    call void @use1(i1 [[N]])
+; CHECK-NEXT:    [[O:%.*]] = icmp eq i1 [[N]], false
+; CHECK-NEXT:    call void @use1(i1 [[O]])
+; CHECK:         [[S:%.*]] = select i1 %1, ptr %2, ptr null
+; CHECK-NEXT:    [[C:%.*]] = icmp eq ptr [[S]], null
+; CHECK-NEXT:    call void @use1(i1 [[C]])
+; CHECK-NEXT:    [[W:%.*]] = select i1 %1, ptr %0, ptr %2
+; CHECK-NEXT:    [[G:%.*]] = icmp eq ptr [[W]], null
+; CHECK-NEXT:    call void @use1(i1 [[G]])
+; CHECK:         call void @use1(i1 %1)
+; CHECK-NEXT:    br label
+define void @select_or_null(ptr %0, i1 %1, ptr %2) {
+  %v = load i32, ptr %0
+  %s = select i1 %1, ptr %0, ptr null
+  %c = icmp ne ptr %s, null
+  br i1 %c, label %a, label %b
+a:
+  store i32 1, ptr %s
+  br label %b
+b:
+  %t = select i1 %1, ptr null, ptr %0
+  %d = icmp ne ptr %t, null
+  call void @use1(i1 %d)
+  %f = icmp eq i1 %d, false
+  call void @use1(i1 %f)
+  %u = select i1 %1, ptr %2, ptr null
+  %e = icmp eq ptr %u, null
+  call void @use1(i1 %e)
+  %w = select i1 %1, ptr %0, ptr %2
+  %g = icmp eq ptr %w, null
+  call void @use1(i1 %g)
+  %h = icmp eq ptr %2, null
+  br i1 %h, label %exit, label %known
+known:
+  %i = icmp ne ptr %u, null
+  call void @use1(i1 %i)
+  br label %exit
+exit:
+  ret void
+}

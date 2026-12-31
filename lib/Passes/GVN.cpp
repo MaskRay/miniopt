@@ -216,11 +216,7 @@ OpId GVN::valueOf(Func &f, Source s, OpId op) {
   if (f.numPreds(b) == 1)
     return joins[s.join].value = valueOf(f, sources[first], op);
   OpId phi = f.insertPhi(f.first(b), f[op].type, 0, f.numPreds(b), f.attachments[op].loc);
-  // Constants have been created too.
-  while (accessed_in.size() != f.numOps()) {
-    accessed_in.push(temp, DomTree::none);
-    facts_of.push(temp, ~0u);
-  }
+  addEntries(f);
   // An operand may depend on it.
   joins[s.join].value = phi;
   for (uint32_t i = 0; i != f.numPreds(b); ++i)
@@ -237,6 +233,14 @@ OpId GVN::valueOf(Func &f, Source s, OpId op) {
     if (j.value == phi)
       j.value = by;
   return by;
+}
+
+// Gives the ops that the pass has created entries in the arrays.
+void GVN::addEntries(const Func &f) {
+  while (accessed_in.size() != f.numOps()) {
+    accessed_in.push(temp, DomTree::none);
+    facts_of.push(temp, ~0u);
+  }
 }
 
 void GVN::replace(Func &f, OpId op, OpId by) {
@@ -299,6 +303,26 @@ OpId GVN::decide(Func &f, OpId op, uint32_t block) {
     }
   }
   return result < 0 ? OpId::None : getInt(f, f[op].type, result);
+}
+
+// For a comparison of null with select(c, x, null), where x is not null: c or its opposite.
+OpId GVN::conditionOf(Func &f, OpId op, uint32_t block) {
+  const OpId x = f.operand(op, 0), null = f.operand(op, 1);
+  const Pred p = getPred(f[op]);
+  if (f[null].opc != Opcode::ConstNull || f.is_null_valid || !isEquality(p) || f[f.operand(x, 0)].type != f[op].type)
+    return OpId::None;
+  const uint32_t i = 1 + (f.operand(x, 1) == null);
+  const OpId v = f.operand(x, i);
+  const unsigned bits = m.types[f[x].type].bits;
+  if (f.operand(x, 3 - i) != null || isConstant(f[v].opc) ||
+      (!isAccessed(f, v, block) && decide(v, {Pred::NE, 0, bits}, {Pred::EQ, 0, bits}, block) != 1))
+    return OpId::None;
+  const OpId c = f.operand(x, 0);
+  if ((p == Pred::NE) == (i == 1))
+    return c;
+  const OpId opposite = f.insert(op, Opcode::Xor, f[c].type, 0, {c, getInt(f, f[c].type, 1)});
+  addEntries(f);
+  return opposite;
 }
 
 // Replaces the uses of `v` that `e` dominates.
@@ -380,6 +404,8 @@ bool GVN::visit(Func &f, OpId op, uint32_t &state) {
     known = getInt(f, def.type, getPred(def) == Pred::NE);
   if (known == OpId::None && def.opc == Opcode::ICmp)
     known = decide(f, op, block);
+  if (known == OpId::None && def.opc == Opcode::ICmp && f[f.operand(op, 0)].opc == Opcode::Select)
+    known = conditionOf(f, op, block);
   if (known != OpId::None) {
     replace(f, op, known);
     ++stats.gvn.simplified;

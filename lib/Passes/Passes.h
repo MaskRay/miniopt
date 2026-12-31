@@ -291,6 +291,8 @@ class GVN : Pass {
   bool isKnown(const Func &f, OpId v) const;
   int decide(OpId x, const ValueRange &is_true, const ValueRange &is_false, uint32_t block) const;
   OpId decide(Func &f, OpId op, uint32_t block);
+  void addEntries(const Func &f);
+  OpId conditionOf(Func &f, OpId op, uint32_t block);
   bool replaceBelow(Func &f, Edge e, OpId v, OpId by);
   bool propagateEquality(Func &f, Edge e, OpId cond, bool is_true, unsigned depth = 4);
   bool visit(Func &f, OpId op, uint32_t &state);
