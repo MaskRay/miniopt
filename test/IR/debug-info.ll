@@ -11,6 +11,7 @@
 ; RUN: miniopt -verify -passes=inline %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=INLINE
 ; RUN: miniopt -verify -passes=tail-recursion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=TAIL
 ; RUN: miniopt -verify -passes=register-promotion %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=PROMOTE
+; RUN: miniopt -verify -passes=memory-records %t.bc -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s --check-prefix=MEMORY
 
 ; Metadata that has only the locations of the loop keeps no empty block.
 ; CHECK-LABEL: @loop_locations(
@@ -723,10 +724,142 @@ no:
   ret i32 1
 }
 
+; The store of 5 becomes an operand of the select. y is a part of it.
+; CFG-LABEL: @earlier_store(
+; CFG:         #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    #dbg_value(i32 5, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; CFG-NEXT:    #dbg_value(i64 6, !{{[0-9]+}}, !DIExpression(),
+; CFG-NEXT:    %[[Y:.*]] = add i32 %1, 1
+; CFG-NEXT:    %[[SEL:.*]] = select i1 %0, i32 %[[Y]], i32 5
+; CFG-NEXT:    store i32 %[[SEL]]
+define void @earlier_store(i1 %c, i32 %x) !dbg !149 {
+  %s = alloca i64
+    #dbg_declare(ptr %s, !152, !DIExpression(DW_OP_plus_uconst, 2), !150)
+    #dbg_declare(ptr %s, !151, !DIExpression(), !150)
+  call void @use_ptr(ptr %s)
+  store i32 5, ptr %s
+    #dbg_value(i64 6, !151, !DIExpression(), !150)
+  %y = add i32 %x, 1
+  br i1 %c, label %then, label %end
+then:
+  store i32 %y, ptr %s
+  br label %end
+end:
+  call void @use_ptr(ptr %s)
+  ret void
+}
+
+; The variable has two halves. One of them is in memory at times.
+; MEMORY-LABEL: @halves(
+; MEMORY:         %[[S:.*]] = alloca i64
+; MEMORY-NEXT:    %[[SECOND:.*]] = getelementptr
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref, DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref, DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:    call void @use_ptr(
+; MEMORY-NEXT:      #dbg_value(i32 %0, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:    call void @use(
+; MEMORY-NEXT:    store i32 %1, ptr %[[SECOND]]
+; MEMORY-NEXT:    store i16 0, ptr %[[S]]
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:    store i32 %0, ptr %[[S]]
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref, DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:      #dbg_value(i32 %1, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:    call void @use_ptr(
+; MEMORY-NEXT:    call void @llvm.memset
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_plus_uconst, 4, DW_OP_deref, DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:    br label
+; MEMORY:         preds =
+; MEMORY-NEXT:    call void @set(
+define void @halves(i32 %x, i32 %y) !dbg !129 {
+  %s = alloca i64
+  %second = getelementptr i8, ptr %s, i64 4
+    #dbg_declare(ptr %s, !131, !DIExpression(), !130)
+  call void @use_ptr(ptr %s)
+    #dbg_value(i32 %x, !131, !DIExpression(DW_OP_LLVM_fragment, 0, 32), !130)
+  call void @use(i32 %y)
+  store i32 %y, ptr %second
+  store i16 0, ptr %s
+  store i32 %x, ptr %s
+    #dbg_value(i32 %y, !131, !DIExpression(DW_OP_LLVM_fragment, 32, 32), !130)
+  call void @use_ptr(ptr %s)
+  call void @llvm.memset.p0.i64(ptr %s, i8 0, i64 8, i1 false)
+  br label %next
+next:
+  call void @set(ptr %s)
+  ret void
+}
+
+; MEMORY-LABEL: @may_change(
+; MEMORY:           #dbg_value(i32 %0, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:    store i32 %0, ptr %{{.*}}
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:      #dbg_value(i32 6, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:    call void @use_ptr(
+; MEMORY-NEXT:      #dbg_value(i32 5, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 0, 32),
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:    call void @set(
+define void @may_change(i32 %x, i64 %i) !dbg !133 {
+  %s = alloca [2 x i32]
+  %at = getelementptr i32, ptr %s, i64 %i
+    #dbg_declare(ptr %s, !135, !DIExpression(), !134)
+    #dbg_value(i32 %x, !135, !DIExpression(DW_OP_LLVM_fragment, 0, 32), !134)
+  store i32 %x, ptr %at
+    #dbg_value(i32 6, !135, !DIExpression(DW_OP_LLVM_fragment, 0, 32), !134)
+  call void @use_ptr(ptr %s)
+    #dbg_value(i32 5, !135, !DIExpression(DW_OP_LLVM_fragment, 32, 32), !134)
+  call void @set(ptr %s)
+  ret void
+}
+
+; Stores do not write all of an array of unknown length.
+; MEMORY-LABEL: @unknown_length(
+; MEMORY:         %[[S:.*]] = alloca i64, i64 %0
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref),
+; MEMORY-NEXT:      #dbg_value(i32 5, !{{[0-9]+}}, !DIExpression(DW_OP_LLVM_fragment, 32, 32),
+; MEMORY-NEXT:    store i32 7, ptr %[[S]]
+; MEMORY-NEXT:      #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; MEMORY-NEXT:    call void @use_ptr(
+define void @unknown_length(i64 %n) !dbg !137 {
+  %s = alloca i64, i64 %n
+    #dbg_declare(ptr %s, !139, !DIExpression(), !138)
+    #dbg_value(i32 5, !139, !DIExpression(DW_OP_LLVM_fragment, 32, 32), !138)
+  store i32 7, ptr %s
+  call void @use_ptr(ptr %s)
+  ret void
+}
+
+; What `then` says reaches the store over the header.
+; MEMORY-LABEL: @lost_in_a_loop(
+; MEMORY:         %[[S:.*]] = alloca i32
+; MEMORY:         store i32 %1, ptr %[[S]]
+; MEMORY-NEXT:      #dbg_value(ptr %[[S]], !{{[0-9]+}}, !DIExpression(DW_OP_deref),
+; MEMORY-NEXT:    br i1
+define void @lost_in_a_loop(i1 %c, i32 %x) !dbg !141 {
+entry:
+  %s = alloca i32
+    #dbg_declare(ptr %s, !143, !DIExpression(), !142)
+  br label %loop
+loop:
+  %d = call i1 @cond()
+  br label %body
+body:
+  store i32 %x, ptr %s
+  br i1 %c, label %then, label %latch
+then:
+    #dbg_value(i32 7, !143, !DIExpression(), !142)
+  br label %latch
+latch:
+  br i1 %d, label %loop, label %end
+end:
+  ret void
+}
+
 @g = global i32 0
 declare void @use(i32)
 declare void @use_ptr(ptr)
 declare i1 @cond()
+declare void @set(ptr) nounwind willreturn memory(argmem: write)
 declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 
 !llvm.dbg.cu = !{!0}
@@ -845,3 +978,24 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !124 = distinct !DISubprogram(name: "copied_branch", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
 !125 = !DILocation(line: 1, scope: !124)
 !126 = !DILocalVariable(name: "x", scope: !124, file: !1, line: 1, type: !4)
+!129 = distinct !DISubprogram(name: "halves", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!130 = !DILocation(line: 1, scope: !129)
+!131 = !DILocalVariable(name: "x", scope: !129, file: !1, line: 1, type: !145)
+!133 = distinct !DISubprogram(name: "may_change", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!134 = !DILocation(line: 1, scope: !133)
+!135 = !DILocalVariable(name: "x", scope: !133, file: !1, line: 1, type: !145)
+!137 = distinct !DISubprogram(name: "unknown_length", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!138 = !DILocation(line: 1, scope: !137)
+!139 = !DILocalVariable(name: "x", scope: !137, file: !1, line: 1, type: !146)
+!141 = distinct !DISubprogram(name: "lost_in_a_loop", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!142 = !DILocation(line: 1, scope: !141)
+!143 = !DILocalVariable(name: "x", scope: !141, file: !1, line: 1, type: !4)
+!145 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!146 = !DICompositeType(tag: DW_TAG_array_type, baseType: !4, elements: !147)
+!147 = !{!148}
+!148 = !DISubrange(count: -1)
+!149 = distinct !DISubprogram(name: "earlier_store", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!150 = !DILocation(line: 1, scope: !149)
+!151 = !DILocalVariable(name: "x", scope: !149, file: !1, line: 1, type: !145)
+!152 = !DILocalVariable(name: "y", scope: !149, file: !1, line: 1, type: !153)
+!153 = !DIBasicType(name: "short", size: 16, encoding: DW_ATE_signed)

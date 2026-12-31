@@ -10,9 +10,9 @@ template <class T, class Id> static T &grownTo(Arena &arena, Vec<T, Id> &a, Id i
 
 bool DebugRecord::limitTo(uint64_t begin, uint64_t end) {
   uint64_t from = offset, to = from + (is_indirect ? 8 : fragment_size ? (fragment_size + 7) / 8 : end);
-  if (begin >= to || end <= from)
-    return false;
   uint64_t part_begin = std::max(begin, from), part_end = std::min(end, to);
+  if (part_begin >= part_end)
+    return false;
   if (is_indirect)
     return part_end - part_begin == 8;
   uint32_t skipped = (part_begin - from) * 8, size = (part_end - part_begin) * 8;
@@ -69,6 +69,15 @@ uint32_t Func::addRecord(DebugRecord r, OpId after, BlockId b) {
   linkToValue(record);
   appendRecords({record, record}, after, b);
   return record;
+}
+
+void Func::prependRecord(const DebugRecord &r, OpId after, BlockId b) {
+  const bool is_start = after == OpId::None || op_pool[after].opc == Opcode::Phi;
+  RecordList &list = is_start ? grownTo(*arena, records_at_start, b, {}) : grownTo(*arena, records_after_op, after, {});
+  const RecordList others = std::exchange(list, {});
+  addRecord(r, after, b);
+  if (others.first != ~0u)
+    appendRecords(others, after, b);
 }
 
 uint32_t Func::findRecordAtEnd(const DebugRecord &r, BlockId b) const {
@@ -146,10 +155,7 @@ void Func::forgetRecords(BlockId from, BlockId to, bool is_erased) {
         r.is_indirect = r.is_home = false;
       }
       // In front of the others, which may change a part of the variable.
-      const RecordList others = std::exchange(grownTo(*arena, records_at_start, to, {}), {});
-      addRecord(r, OpId::None, to);
-      if (others.first != ~0u)
-        appendRecords(others, OpId::None, to);
+      prependRecord(r, OpId::None, to);
     }
   });
 }

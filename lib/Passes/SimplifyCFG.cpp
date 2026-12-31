@@ -359,8 +359,10 @@ bool SimplifyCFG::foldToSelect(Func &f, BlockId b) {
     bool is_read = f[last_store].block != b;
     for (OpId op = f.next(last_store); !is_read && op != store; op = f.next(op))
       is_read |= f[op].opc == Opcode::Load || f[op].opc == Opcode::Call;
-    if (!is_read)
+    if (!is_read) {
+      recordLostStore(f, m, last_store);
       f.erase(last_store);
+    }
   }
   // Keep the edge of way 0, which now comes from b.
   f.setPred(s, index[0], {b, 0});

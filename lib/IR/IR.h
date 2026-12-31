@@ -733,12 +733,15 @@ public:
   // Places of debug records: after an op, or at the start of a block if the op
   // is None or a phi.
   bool hasRecords() const { return !records.empty(); }
+  std::span<const DebugRecord> allRecords() const { return {records.begin(), records.size()}; }
   // Each inlined call of a function has its own instances of the variables there.
   uint32_t addInstance(VariableInstance i) { return instances.push(*arena, i); }
   const VariableInstance &instance(uint32_t i) const { return instances[i]; }
   uint32_t numInstances() const { return instances.size(); }
   // Returns the number of the record.
   uint32_t addRecord(DebugRecord r, OpId after, BlockId b);
+  // The same, but in front of the other records there.
+  void prependRecord(const DebugRecord &r, OpId after, BlockId b);
   // The number of the record that says at the end of `b` where the fragment of
   // `r` is, or a part of it; ~0 if that depends on the way to `b`.
   uint32_t findRecordAtEnd(const DebugRecord &r, BlockId b) const;

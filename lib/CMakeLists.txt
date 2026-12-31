@@ -25,6 +25,7 @@ add_library(miniopt-core STATIC
   Passes/Loops.cpp
   Passes/Mem2Reg.cpp
   Passes/Memory.cpp
+  Passes/MemoryRecords.cpp
   Passes/RegisterPromotion.cpp
   Passes/SROA.cpp
   Passes/SSARepair.cpp

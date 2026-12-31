@@ -31,7 +31,7 @@ const char *const default_passes[] = {"inline",         "sroa",        "simplify
                                       "loop-rotate",    "loop-unroll", "sroa",          "instcombine",
                                       "jump-threading", "gvn",         "licm",          "register-promotion",
                                       "indvar-widen",   "simplifycfg", "loop-deletion", "loop-vectorize",
-                                      "simplifycfg",    "tail-calls"};
+                                      "simplifycfg",    "tail-calls",  "memory-records"};
 
 static void check(const Func &f, const ModuleInfo &m, StringRef name, StringRef when) {
   std::string error = verify(f, m);
@@ -84,6 +84,7 @@ constexpr NamedPass all_passes[] = {
      }},
     {"indvar-widen", run<IndVarWiden>},
     {"loop-vectorize", run<LoopVectorize>},
+    {"memory-records", run<MemoryRecords>},
 };
 
 // Lets parsers read zeros behind the end.

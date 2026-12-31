@@ -707,6 +707,33 @@ public:
   void run(Func &f);
 };
 
+// Says what the variables in the memory that `op` writes, a store, memset or memcpy, are after it: it is about to be
+// erased or to run later.
+void recordLostStore(Func &f, const ModuleInfo &m, OpId op);
+
+// Puts a debug record where a variable is in memory again after recordLostStore(), and where it may have changed.
+class MemoryRecords : Pass {
+  // Bytes of a variable that are in memory, at `offset` in the slot record.value, as a whole or not at all. Size 0:
+  // not known.
+  struct Part {
+    DebugRecord record;
+    uint64_t offset, size;
+    uint32_t next_of_instance;
+  };
+  AliasAnalysis aa{m, temp};
+  Vec<Part> parts;
+  Vec<uint32_t> parts_of_instance;
+  // Bits of the parts that may not be in memory.
+  Vec<uint64_t> lost;
+
+  void findParts(Func &f);
+  void visit(Func &f, BlockId b, bool adds);
+
+public:
+  using Pass::Pass;
+  bool run(Func &f);
+};
+
 // Removes loops without effect.
 class LoopDeletion : Pass {
   // The blocks of the current loop, the header first, and the only one after it.
