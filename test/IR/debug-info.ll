@@ -325,11 +325,16 @@ exit:
 ; ROTATE-NEXT:    #dbg_value(i32 %[[PHI]], ![[I]], !DIExpression(),
 ; ROTATE-NEXT:    %[[HALF:.*]] = lshr i32 %[[PHI]], 1
 ; ROTATE-NEXT:    #dbg_value(i32 %[[HALF]], ![[H]], !DIExpression(),
+; The variable i has the new phi in the body, as both ways to it have the value.
+; ROTATE:         %[[BODY:.*]] = phi i32 [ 0, {{.*}} ], [ %[[PHI]], {{.*}} ]
+; ROTATE-NEXT:    #dbg_value(i32 %[[BODY]], ![[I]], !DIExpression(),
+; ROTATE-NEXT:    call
 ; The exit has no phi for %quarter, and gets none for its record.
 ; ROTATE:         add i32 %{{.*}}, 3
 ; ROTATE:         %[[EXIT:.*]] = phi i32
 ; ROTATE-NEXT:    #dbg_value(i32 %[[EXIT]], !{{[0-9]+}}, !DIExpression(),
 ; ROTATE-NEXT:    #dbg_value(i32 poison, !{{[0-9]+}}, !DIExpression(),
+; ROTATE-NEXT:    #dbg_value(i32 %[[EXIT]], ![[H]], !DIExpression(),
 ; ROTATE-NEXT:    call void @use(i32 9)
 define i32 @rotate(i32 %n) !dbg !46 {
 entry:
@@ -353,6 +358,81 @@ exit:
     #dbg_value(i32 %quarter, !52, !DIExpression(), !47)
   call void @use(i32 9)
   ret i32 %half
+}
+
+; In the body only v has the new phi on both ways: the body changes w, and the
+; header a part of u. The exit has its own record of v.
+; ROTATE-LABEL: @one_way(
+; ROTATE:         phi i32
+; ROTATE-NEXT:    #dbg_value(i32 %{{.*}}, ![[V:[0-9]+]], !DIExpression(),
+; ROTATE:         %[[Y:.*]] = phi i32
+; ROTATE-NEXT:    #dbg_value(i32 1, !{{[0-9]+}}, !DIExpression(),
+; ROTATE-NEXT:    #dbg_value(i32 %[[Y]], ![[V]], !DIExpression(),
+; ROTATE-NEXT:    call
+; ROTATE:         phi i32
+; ROTATE-NEXT:    #dbg_value(i32 7, ![[V]], !DIExpression(),
+; ROTATE-NEXT:    ret
+; The record of v follows the sum.
+; IC-LABEL: @one_way(
+; IC:             %[[Y:.*]] = phi i32
+; IC-NEXT:        %[[SUM:.*]] = add i32 %[[Y]], 1
+; IC-NEXT:        #dbg_value(i32 %[[SUM]], !{{[0-9]+}}, !DIExpression(),
+define i32 @one_way(i32 %n, i32 %x) !dbg !96 {
+entry:
+  %a = add i32 %x, 1
+    #dbg_value(i32 %a, !98, !DIExpression(), !97)
+  br label %header
+header:
+  %y = phi i32 [ %a, %entry ], [ %b, %body ]
+    #dbg_value(i32 %y, !99, !DIExpression(), !97)
+    #dbg_value(i32 %y, !100, !DIExpression(), !97)
+  %c = icmp ult i32 %y, %n
+    #dbg_value(i16 1, !100, !DIExpression(DW_OP_LLVM_fragment, 0, 16), !97)
+  br i1 %c, label %body, label %exit
+body:
+    #dbg_value(i32 1, !98, !DIExpression(), !97)
+  call void @use(i32 %y)
+  %z = mul i32 %y, %n
+  %b = add i32 %z, 1
+  br label %header
+exit:
+    #dbg_value(i32 7, !99, !DIExpression(), !97)
+  ret i32 %y
+}
+
+; v changes on one way to the first phi, so it is neither that nor the second one.
+; THREAD-LABEL: @rounds(
+; THREAD:         #dbg_value(i32 7, ![[V:[0-9]+]], !DIExpression(),
+; THREAD:         phi i32
+; THREAD-NEXT:    call i1 @cond
+; THREAD:         phi i32
+; THREAD-NEXT:    call void @use
+define void @rounds(i32 %n, i1 %c, i1 %d) !dbg !101 {
+entry:
+  br i1 %c, label %one, label %test
+one:
+  call void @use(i32 1)
+  br label %test
+test:
+  %p = phi i32 [ 1, %one ], [ %n, %entry ]
+  %x = add i32 %p, 3
+    #dbg_value(i32 %x, !103, !DIExpression(), !102)
+  %t = icmp eq i32 %p, 1
+  br i1 %t, label %join, label %other
+other:
+  br i1 %d, label %change, label %exit
+change:
+  call void @use(i32 2)
+    #dbg_value(i32 7, !103, !DIExpression(), !102)
+  br label %join
+join:
+  %e = call i1 @cond()
+  br i1 %e, label %late, label %exit
+late:
+  ret void
+exit:
+  call void @use(i32 %x)
+  ret void
 }
 
 ; UNROLL-LABEL: @unroll(
@@ -593,3 +673,11 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !93 = !DILocation(line: 1, scope: !92)
 !94 = !DILocalVariable(name: "r", scope: !92, file: !1, line: 1, type: !4)
 !95 = !DILocalVariable(name: "b", scope: !85, file: !1, line: 1, type: !10)
+!96 = distinct !DISubprogram(name: "one_way", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!97 = !DILocation(line: 1, scope: !96)
+!98 = !DILocalVariable(name: "w", scope: !96, file: !1, line: 1, type: !4)
+!99 = !DILocalVariable(name: "v", scope: !96, file: !1, line: 1, type: !4)
+!100 = !DILocalVariable(name: "u", scope: !96, file: !1, line: 1, type: !4)
+!101 = distinct !DISubprogram(name: "rounds", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!102 = !DILocation(line: 1, scope: !101)
+!103 = !DILocalVariable(name: "v", scope: !101, file: !1, line: 1, type: !4)

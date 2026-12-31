@@ -39,6 +39,12 @@ void Func::moveRecordsUp(OpId op) {
     appendRecords(std::exchange(records_after_op[op], {}), op_pool[op].prev, op_pool[op].block);
 }
 
+void Func::moveRecordsBehind(OpId op) {
+  BlockId b = op_pool[op].block;
+  if (recordsAt(b) != ~0u)
+    appendRecords(std::exchange(records_at_start[b], {}), op, b);
+}
+
 void Func::eraseRecords(RecordList &list) {
   for (uint32_t r = list.first; r != ~0u; r = record_links[r].next_in_place)
     records[r].is_erased = true;
@@ -54,13 +60,33 @@ void Func::linkToValue(uint32_t record) {
   first = record;
 }
 
-void Func::addRecord(DebugRecord r, OpId after, BlockId b) {
+uint32_t Func::addRecord(DebugRecord r, OpId after, BlockId b) {
   if (!r.is_address)
     r.offset += std::exchange(r.pointee_offset, 0);
   uint32_t record = records.push(*arena, r);
   record_links.push(*arena, {~0u, ~0u});
   linkToValue(record);
   appendRecords({record, record}, after, b);
+  return record;
+}
+
+uint32_t Func::findRecordAtEnd(const DebugRecord &r, BlockId b) const {
+  uint32_t found = ~0u;
+  auto find_last = [&](uint32_t list) {
+    for (uint32_t i = list; i != ~0u; i = record_links[i].next_in_place)
+      if (!records[i].is_erased && records[i].overlaps(r))
+        found = i;
+    return found != ~0u;
+  };
+  // More ops are rare, and only the variable is lost.
+  for (unsigned limit = 500; limit; b = preds(b)[0]) {
+    for (OpId op = last(b); op != OpId::None && op_pool[op].opc != Opcode::Phi; op = prev(op))
+      if (!--limit || find_last(recordsAfter(op)))
+        return found;
+    if (find_last(recordsAt(b)) || numPreds(b) != 1)
+      return found;
+  }
+  return found;
 }
 
 void Func::insertRecord(const DebugRecord &r, uint32_t i) {

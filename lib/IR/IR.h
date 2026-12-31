@@ -349,6 +349,11 @@ struct DebugRecord {
   // Leaves the part of the variable that is in bytes [begin, end) of what
   // `offset` counts from. Returns false if that is none, or a part of a pointer.
   bool limitTo(uint64_t begin, uint64_t end);
+  bool overlaps(const DebugRecord &r) const {
+    return instance == r.instance &&
+           (!fragment_size || !r.fragment_size ||
+            (fragment_begin < r.fragment_begin + r.fragment_size && r.fragment_begin < fragment_begin + fragment_size));
+  }
   bool isSameFragment(const DebugRecord &r) const {
     return instance == r.instance && fragment_begin == r.fragment_begin && fragment_size == r.fragment_size;
   }
@@ -730,7 +735,14 @@ public:
   uint32_t addInstance(VariableInstance i) { return instances.push(*arena, i); }
   const VariableInstance &instance(uint32_t i) const { return instances[i]; }
   uint32_t numInstances() const { return instances.size(); }
-  void addRecord(DebugRecord r, OpId after, BlockId b);
+  // Returns the number of the record.
+  uint32_t addRecord(DebugRecord r, OpId after, BlockId b);
+  // The number of the record that says at the end of `b` where the fragment of
+  // `r` is, or a part of it; ~0 if that depends on the way to `b`.
+  uint32_t findRecordAtEnd(const DebugRecord &r, BlockId b) const;
+  // The records at the start of the block of `op`, its first op that is no phi,
+  // go behind it: they may name it.
+  void moveRecordsBehind(OpId op);
   // Adds `r` behind record `i`.
   void insertRecord(const DebugRecord &r, uint32_t i);
   // A list for forEachRecord and copyRecords; it stays valid if the op is moved

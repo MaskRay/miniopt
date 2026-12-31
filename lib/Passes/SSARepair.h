@@ -16,9 +16,15 @@ class SSARepair {
   // Index in the blocks of setBlocks().
   Vec<uint32_t> def_at;
   Vec<OpId> phi_at, pending;
+  // Of the value.
+  Vec<OpId> new_phis;
+  Vec<DebugRecord> debug_records;
+  Vec<uint32_t> phi_records;
   // By debug record.
   Vec<BlockId> record_blocks;
   uint32_t blocks_stamp = 0, value_stamp = 0;
+
+  void describePhis(Func &f, std::span<const OpId> values);
 
 public:
   SSARepair(DomTree &dt, Temp &temp) : dt(dt), temp(temp) {}
