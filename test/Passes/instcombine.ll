@@ -942,3 +942,77 @@ define void @select_equal_result(i32 %0) {
   ret void
 }
 declare void @use2(i32, i32)
+
+; Two objects do not overlap, but the end of one can be the start of the other. Nothing is known about an empty object,
+; and constants may be merged.
+@weak = extern_weak global i64
+@c1 = private unnamed_addr constant i64 0
+@c2 = private unnamed_addr constant i64 0
+; CHECK-LABEL: define void @objects(
+; CHECK-NEXT:    [[A:%.*]] = alloca i64
+; CHECK-NEXT:    [[B:%.*]] = alloca i64
+; CHECK-NEXT:    [[EMPTY:%.*]] = alloca [0 x i8]
+; CHECK-NEXT:    [[N:%.*]] = alloca i64, i64 %1
+; CHECK:         [[A8:%.*]] = getelementptr i8, ptr [[A]], i64 8
+; CHECK-NEXT:    store volatile i1 false, ptr %0
+; CHECK-NEXT:    store volatile i1 true, ptr %0
+; CHECK-NEXT:    store volatile i1 false, ptr %0
+; CHECK-NEXT:    store volatile i1 false, ptr %0
+; CHECK-NEXT:    [[C5:%.*]] = icmp eq ptr [[A8]], [[B]]
+; CHECK-NEXT:    store volatile i1 [[C5]], ptr %0
+; CHECK-NEXT:    [[C6:%.*]] = icmp eq ptr [[B]], [[A8]]
+; CHECK-NEXT:    store volatile i1 [[C6]], ptr %0
+; CHECK-NEXT:    [[C7:%.*]] = icmp ult ptr [[A]], [[B]]
+; CHECK-NEXT:    store volatile i1 [[C7]], ptr %0
+; CHECK-NEXT:    [[C8:%.*]] = icmp eq ptr [[A]], [[EMPTY]]
+; CHECK-NEXT:    store volatile i1 [[C8]], ptr %0
+; CHECK-NEXT:    [[C8B:%.*]] = icmp eq ptr [[EMPTY]], [[B]]
+; CHECK-NEXT:    store volatile i1 [[C8B]], ptr %0
+; CHECK-NEXT:    [[C9:%.*]] = icmp eq ptr [[A]], [[N]]
+; CHECK-NEXT:    store volatile i1 [[C9]], ptr %0
+; CHECK-NEXT:    [[C10:%.*]] = icmp eq ptr [[A]], @weak
+; CHECK-NEXT:    store volatile i1 [[C10]], ptr %0
+; CHECK-NEXT:    [[C11:%.*]] = icmp eq ptr [[A]], %0
+; CHECK-NEXT:    store volatile i1 [[C11]], ptr %0
+; CHECK-NEXT:    [[C12:%.*]] = icmp eq ptr @c1, @c2
+; CHECK-NEXT:    store volatile i1 [[C12]], ptr %0
+; CHECK-NEXT:    ret void
+define void @objects(ptr %0, i64 %1) {
+  %a = alloca i64
+  %b = alloca i64
+  %empty = alloca [0 x i8]
+  %n = alloca i64, i64 %1
+  call void @usep(ptr %a)
+  call void @usep(ptr %b)
+  call void @usep(ptr %empty)
+  call void @usep(ptr %n)
+  %a7 = getelementptr i8, ptr %a, i64 7
+  %a8 = getelementptr i8, ptr %a, i64 8
+  %c1 = icmp eq ptr %a, %b
+  store volatile i1 %c1, ptr %0
+  %c2 = icmp ne ptr %a, @g
+  store volatile i1 %c2, ptr %0
+  %c3 = icmp eq ptr %a7, %b
+  store volatile i1 %c3, ptr %0
+  %c4 = icmp eq ptr %b, %a7
+  store volatile i1 %c4, ptr %0
+  %c5 = icmp eq ptr %a8, %b
+  store volatile i1 %c5, ptr %0
+  %c6 = icmp eq ptr %b, %a8
+  store volatile i1 %c6, ptr %0
+  %c7 = icmp ult ptr %a, %b
+  store volatile i1 %c7, ptr %0
+  %c8 = icmp eq ptr %a, %empty
+  store volatile i1 %c8, ptr %0
+  %c8b = icmp eq ptr %empty, %b
+  store volatile i1 %c8b, ptr %0
+  %c9 = icmp eq ptr %a, %n
+  store volatile i1 %c9, ptr %0
+  %c10 = icmp eq ptr %a, @weak
+  store volatile i1 %c10, ptr %0
+  %c11 = icmp eq ptr %a, %0
+  store volatile i1 %c11, ptr %0
+  %c12 = icmp eq ptr @c1, @c2
+  store volatile i1 %c12, ptr %0
+  ret void
+}

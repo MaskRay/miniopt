@@ -41,6 +41,7 @@ struct Simplifier {
   OpId simplifyBinary(OpId op);
   OpId simplifyCast(OpId op);
   uint64_t takeOffset(OpId &ptr);
+  uint64_t objectSize(OpId v) const;
   OpId simplifyICmp(OpId op);
   OpId simplifySelect(OpId op);
   OpId simplifyFloat(OpId op);
@@ -261,6 +262,14 @@ uint64_t Simplifier::takeOffset(OpId &ptr) {
   return offset;
 }
 
+// The size of a slot or a variable, or 0 if it is not known.
+uint64_t Simplifier::objectSize(OpId v) const {
+  const Op &def = f[v];
+  if (def.opc == Opcode::Alloca)
+    return def.numOperands() ? 0 : m.types[TypeId(def.extra)].size;
+  return def.opc == Opcode::ConstSymbol ? m.symbols[def.extra].size : 0;
+}
+
 OpId Simplifier::simplifyICmp(OpId op) {
   const Op def = f[op];
   Pred p = getPred(def);
@@ -283,7 +292,14 @@ OpId Simplifier::simplifyICmp(OpId op) {
       return getInt(t, p == Pred::NE);
     // X + C1 == X + C2.
     uint64_t c1 = takeOffset(x), c2 = takeOffset(y);
-    return x == y ? getInt(t, evaluate(p, c1, c2, 64)) : OpId::None;
+    if (x == y)
+      return getInt(t, evaluate(p, c1, c2, 64));
+    // A slot and another object do not overlap, so neither starts in the other.
+    const uint64_t x_size = objectSize(x), y_size = objectSize(y);
+    if ((f[x].opc == Opcode::Alloca || f[y].opc == Opcode::Alloca) && x_size && y_size &&
+        (c1 - c2 < x_size || c2 - c1 < y_size))
+      return getInt(t, p == Pred::NE);
+    return OpId::None;
   }
   unsigned bits = compared.bits;
   if (isInt(x)) {
