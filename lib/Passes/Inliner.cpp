@@ -349,16 +349,11 @@ uint32_t Inliner::copyLoc(Func &f, const Func &g, uint32_t loc) {
     call = l.call;
   }
   // A copy of the callee has its own copies of the calls inlined there.
-  uint32_t copy = none;
-  for (LocCopy c : call_copies)
-    if (c.loc == call)
-      copy = c.copy;
-  if (copy == none) {
-    uint32_t outer = call == ~0u ? call_loc : copyLoc(f, g, g.inlined_calls[call]);
-    copy = f.addInlinedCall(outer);
-    call_copies.push(temp, {call, copy});
+  if (call_copies[call + 1] == none) {
+    const uint32_t outer = call == ~0u ? call_loc : copyLoc(f, g, g.inlined_calls[call]);
+    call_copies[call + 1] = f.addInlinedCall(outer);
   }
-  last_loc = {loc, f.addInlinedLoc({base, copy})};
+  last_loc = {loc, f.addInlinedLoc({base, call_copies[call + 1]})};
   return last_loc.copy;
 }
 
@@ -465,7 +460,8 @@ void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const Inlin
   resumes.clear();
   call_loc = f.attachments[call].loc;
   last_loc = {0, 0};
-  call_copies.clear();
+  if (call_loc)
+    call_copies.assign(temp, g.inlined_calls.size() + 1, none);
   for (uint32_t i = 0; i != g.num_args; ++i) {
     const Op &arg = g[OpId(i)];
     OpId v = f.operand(call, i);
