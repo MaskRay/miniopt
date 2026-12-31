@@ -352,18 +352,13 @@ uint32_t Inliner::copyLoc(Func &f, const Func &g, uint32_t loc) {
     return 0;
   if (last_loc.loc == loc)
     return last_loc.copy;
-  uint32_t base = loc, call = ~0u;
-  if (loc >= Func::first_inlined_loc) {
-    InlinedLoc l = g.inlined_locs[loc - Func::first_inlined_loc];
-    base = l.loc;
-    call = l.call;
-  }
+  const auto [base, call, other_loc] = g.getInlinedLoc(loc);
   // A copy of the callee has its own copies of the calls inlined there.
   if (call_copies[call + 1] == none) {
     const uint32_t outer = call == ~0u ? call_loc : copyLoc(f, g, g.inlined_calls[call]);
     call_copies[call + 1] = f.addInlinedCall(outer);
   }
-  last_loc = {loc, f.addInlinedLoc({base, call_copies[call + 1]})};
+  last_loc = {loc, f.addInlinedLoc({base, call_copies[call + 1], other_loc})};
   return last_loc.copy;
 }
 

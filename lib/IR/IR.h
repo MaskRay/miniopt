@@ -255,7 +255,12 @@ bool hasVectorRegisters(std::string_view triple, std::string_view features);
 
 // Location `loc` of the callee in the copy that a call made.
 struct InlinedLoc {
-  uint32_t loc, call;
+  uint32_t loc;
+  // Index in Func::inlined_calls, or ~0 for the function itself.
+  uint32_t call;
+  // Set by Func::mergeLocs() for code that replaces code at `loc` and at this location; ~0 stands for more than one.
+  // The writer emits line 0 unless both have the same line. 0: not merged.
+  uint32_t other_loc = 0;
 };
 
 // Struct-path TBAA. A type is the list of its fields; the only field of a
@@ -557,6 +562,12 @@ public:
   void addImportedCallee(uint32_t callee) { imported_callees.push(*arena, callee); }
   uint32_t addInlinedCall(uint32_t loc) { return inlined_calls.push(*arena, loc); }
   uint32_t addInlinedLoc(InlinedLoc l) { return first_inlined_loc + inlined_locs.push(*arena, l); }
+  InlinedLoc getInlinedLoc(uint32_t loc) const {
+    return loc < first_inlined_loc ? InlinedLoc{loc, ~0u} : inlined_locs[loc - first_inlined_loc];
+  }
+  // Returns the location of code that replaces code at `a` and at `b`: in the innermost call that both were inlined
+  // with, or in the function itself. Returns 0 if `a` or `b` is 0.
+  uint32_t mergeLocs(uint32_t a, uint32_t b);
   uint32_t num_args = 0;
   // The type of an op without a result.
   TypeId void_type{};

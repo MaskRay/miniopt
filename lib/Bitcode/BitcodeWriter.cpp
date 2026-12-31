@@ -673,11 +673,17 @@ BitcodeExporter::Location BitcodeExporter::baseLocation(uint32_t id) const {
 BitcodeExporter::Location BitcodeExporter::location(uint32_t id) {
   if (id < Func::first_inlined_loc)
     return baseLocation(id);
-  InlinedLoc i = in->inlined_locs[id - Func::first_inlined_loc];
-  uint32_t at = callNode(i.call);
+  const InlinedLoc i = in->getInlinedLoc(id);
+  const uint32_t at = i.call == none ? none : callNode(i.call);
   Location l = location(i.loc);
-  l.inlined_at = at + 1;
+  if (at != none)
+    l.inlined_at = at + 1;
   l.atom = 0;
+  if (i.other_loc) {
+    l.column = 0;
+    if (i.other_loc == none || baseLocation(i.other_loc).line != l.line)
+      l.line = 0;
+  }
   return l;
 }
 
@@ -835,9 +841,10 @@ void BitcodeExporter::hoistLocation(const Bitcode::Body &own, uint32_t id) {
   if (id >= Func::first_inlined_loc) {
     if (std::exchange(seen_locs[id - Func::first_inlined_loc], true))
       return;
-    InlinedLoc i = in->inlined_locs[id - Func::first_inlined_loc];
+    const InlinedLoc i = in->getInlinedLoc(id);
     hoistLocation(own, i.loc);
-    hoistLocation(own, in->inlined_calls[i.call]);
+    if (i.call != none)
+      hoistLocation(own, in->inlined_calls[i.call]);
   } else if (id - own.first_location >= own.locations.size()) {
     Location l = baseLocation(id);
     hoistNode(own, l.scope);

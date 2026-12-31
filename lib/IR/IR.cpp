@@ -97,6 +97,21 @@ OpId Func::insert(OpId before, Opcode opc, TypeId type, unsigned flags, std::ini
   return op;
 }
 
+uint32_t Func::mergeLocs(uint32_t a, uint32_t b) {
+  if (a == b || !a || !b)
+    return a && b ? a : 0;
+  for (InlinedLoc x = getInlinedLoc(a);; x = getInlinedLoc(inlined_calls[x.call])) {
+    InlinedLoc y = getInlinedLoc(b);
+    while (y.call != x.call && y.call != ~0u)
+      y = getInlinedLoc(inlined_calls[y.call]);
+    if (y.call != x.call)
+      continue;
+    if (x.loc != y.loc || y.other_loc)
+      x.other_loc = x.other_loc || y.other_loc ? ~0u : y.loc;
+    return x.other_loc || x.call != ~0u ? addInlinedLoc(x) : x.loc;
+  }
+}
+
 void Func::insertBefore(OpId pos, OpId op) {
   Op &at = op_pool[pos], &new_op = op_pool[op];
   new_op.block = at.block;
