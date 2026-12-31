@@ -136,6 +136,8 @@ class SROA : Pass {
     // bytes of the integer.
     bool promotable, has_type, is_read, has_elements;
     OpId new_alloca;
+    // The bits that some access writes, of the first 64.
+    uint64_t written = 0;
   };
 
   Mem2Reg mem2reg{m, temp};

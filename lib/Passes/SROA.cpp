@@ -253,10 +253,14 @@ void SROA::makePartitions(Func &f, std::span<const Slice> s) {
 bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
   bool stores_vector = false;
   p.has_elements = false;
+  p.written = 0;
   for (const Slice &x : s) {
     if (x.end <= p.begin || x.begin >= p.end)
       continue;
     const Op &def = f[x.op];
+    const uint32_t from = 8 * (std::max(x.begin, p.begin) - p.begin), to = 8 * (std::min(x.end, p.end) - p.begin);
+    if (def.opc != Opcode::Load && from < 64)
+      p.written |= lowBits(std::min(to, 64u)) & ~lowBits(from);
     if (def.opc == Opcode::Call && (x.begin > p.begin || x.end < p.end))
       return false;
     const TypeInfo &t = m.types[p.type];
@@ -395,12 +399,13 @@ void SROA::rewriteElement(Func &f, const Slice &s, const Partition &p) {
       OpId v = f.operand(op, 0);
       v = f.insert(op, Opcode::Freeze, element, 0, {v});
       v = f.insert(op, Opcode::ZExt, p.type, 0, {v});
-      whole = f.insert(op, Opcode::Freeze, p.type, 0, {whole});
       if (shift)
         v = binary(Opcode::Shl, v, shift);
-      whole = binary(Opcode::And, whole, ~(lowBits(m.types[element].bits) << shift));
-      whole = f.insert(op, Opcode::Or, p.type, 0, {whole, v});
-      f.insert(op, Opcode::Store, f.void_type, align, {whole, p.new_alloca});
+      if (const uint64_t rest = p.written & ~(lowBits(m.types[element].bits) << shift)) {
+        whole = f.insert(op, Opcode::Freeze, p.type, 0, {whole});
+        v = f.insert(op, Opcode::Or, p.type, 0, {binary(Opcode::And, whole, rest), v});
+      }
+      f.insert(op, Opcode::Store, f.void_type, align, {v, p.new_alloca});
     }
     f.erase(op);
     return;

@@ -126,8 +126,8 @@ define float @overlap(double %0) {
 ; CHECK-NEXT:  [[P:%.*]] = ptrtoint ptr %0 to i64
 ; CHECK-NEXT:  [[F:%.*]] = freeze i8 %1
 ; CHECK-NEXT:  [[Z:%.*]] = zext i8 [[F]] to i64
-; CHECK-NEXT:  [[W:%.*]] = freeze i64 [[P]]
 ; CHECK-NEXT:  [[S:%.*]] = shl i64 [[Z]], 8
+; CHECK-NEXT:  [[W:%.*]] = freeze i64 [[P]]
 ; CHECK-NEXT:  [[A:%.*]] = and i64 [[W]], -65281
 ; CHECK-NEXT:  [[O:%.*]] = or i64 [[A]], [[S]]
 ; CHECK-NEXT:  inttoptr i64 [[O]] to ptr
@@ -142,6 +142,29 @@ define i32 @parts(ptr %0, i8 %1) {
   %h = load i32, ptr %x4
   %s = add i32 %l, %h
   ret i32 %s
+}
+
+; Bytes that nothing writes are not kept, here 1, 2 and 7.
+; CHECK-LABEL: @unwritten_parts
+; CHECK-NEXT:  [[A:%.*]] = freeze i8 %0
+; CHECK-NEXT:  [[B:%.*]] = zext i8 [[A]] to i64
+; CHECK-NEXT:  [[U:%.*]] = freeze i64 undef
+; CHECK-NEXT:  [[V:%.*]] = and i64 [[U]], 72057594021150720
+; CHECK-NEXT:  [[W:%.*]] = or i64 [[V]], [[B]]
+; CHECK-NEXT:  [[C:%.*]] = freeze i32 %1
+; CHECK-NEXT:  [[D:%.*]] = zext i32 [[C]] to i64
+; CHECK-NEXT:  [[E:%.*]] = shl i64 [[D]], 24
+; CHECK-NEXT:  [[F:%.*]] = freeze i64 [[W]]
+; CHECK-NEXT:  [[G:%.*]] = and i64 [[F]], 255
+; CHECK-NEXT:  [[H:%.*]] = or i64 [[G]], [[E]]
+; CHECK-NEXT:  ret i64 [[H]]
+define i64 @unwritten_parts(i8 %0, i32 %1) {
+  %x = alloca i64
+  store i8 %0, ptr %x
+  %x3 = getelementptr i8, ptr %x, i64 3
+  store i32 %1, ptr %x3
+  %a = load i64, ptr %x
+  ret i64 %a
 }
 
 ; No access of the whole slot, and a part with padding bits.
