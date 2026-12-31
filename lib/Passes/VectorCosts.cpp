@@ -53,6 +53,8 @@ uint32_t LoopVectorize::cost(const Func &f, OpId op, uint32_t lanes) const {
     return 3 * n + mask;
   }
   case Opcode::Trunc:
+    if (truncatedInduction(f, op))
+      return is_vector ? n : 0;
     return is_vector && bits > 1 ? 2 * regs(bits_of(f.operand(op, 0))) - 1 : 0;
   case Opcode::ZExt:
     return n;

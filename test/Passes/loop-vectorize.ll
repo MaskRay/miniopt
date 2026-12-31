@@ -692,6 +692,35 @@ exit:
   ret i32 %l
 }
 
+; The next value of %i is an induction, too, which starts at 1.
+; CHECK-LABEL: @last_match_next(
+; CHECK:        %[[S1:.*]] = insertelement <4 x i32> poison, i32 1, i64 0
+; CHECK-NEXT:   %[[S2:.*]] = insertelement <4 x i32> %[[S1]], i32 2, i64 1
+; CHECK-NEXT:   %[[S3:.*]] = insertelement <4 x i32> %[[S2]], i32 3, i64 2
+; CHECK-NEXT:   %[[S4:.*]] = insertelement <4 x i32> %[[S3]], i32 4, i64 3
+; CHECK-NEXT:   %[[S5:.*]] = add <4 x i32> zeroinitializer, %[[S4]]
+; CHECK:        %[[T:.*]] = phi <4 x i32> [ %[[S5]], %{{.*}} ]
+; CHECK-NOT:    <4 x i64>
+; CHECK:        %[[F:.*]] = freeze <4 x i1>
+; CHECK-NEXT:   select <4 x i1> %[[F]], <4 x i32> %[[T]]
+define i32 @last_match_next(ptr %0) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %j, %loop ]
+  %k = phi i32 [ 0, %entry ], [ %l, %loop ]
+  %p = getelementptr inbounds [4 x i8], ptr %0, i64 %i
+  %x = load i32, ptr %p
+  %c = icmp slt i32 %x, 0
+  %j = add nsw i64 %i, 1
+  %t = trunc nsw i64 %j to i32
+  %l = select i1 %c, i32 %t, i32 %k
+  %done = icmp eq i64 %j, 64
+  br i1 %done, label %exit, label %loop
+exit:
+  ret i32 %l
+}
+
 ; It is the least one if %i goes down.
 ; CHECK-LABEL: @last_match_down(
 ; CHECK:        phi <4 x i32> [ zeroinitializer, %{{.*}} ]

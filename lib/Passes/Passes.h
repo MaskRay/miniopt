@@ -963,6 +963,7 @@ class LoopVectorize : Pass {
 
   bool isInLoop(const Func &f, OpId v) const { return f[v].block == b; }
   const Induction *inductionOf(OpId phi) const;
+  const Induction *truncatedInduction(const Func &f, OpId op) const;
   void assumeUnitStep(const Func &f, OpId phi, OpId next);
   bool findPhis(const Func &f);
   bool feedsOnlyPhi(const Func &f, const Reduction &r) const;

@@ -32,6 +32,15 @@ const Induction *LoopVectorize::inductionOf(OpId phi) const {
   return nullptr;
 }
 
+// The induction whose value `op` truncates, in this iteration or in the next, or null.
+const Induction *LoopVectorize::truncatedInduction(const Func &f, OpId op) const {
+  if (f[op].opc == Opcode::Trunc)
+    for (const Induction &i : inductions)
+      if (f.operand(op, 0) == i.phi || f.operand(op, 0) == i.next)
+        return &i;
+  return nullptr;
+}
+
 // Assumes that what `next` adds to `phi` is 1 if the loop needs an induction
 // there: other ops use it. What is computed or changes in an outer loop, as in
 // sieves and fast Fourier transforms, is mostly greater.
@@ -161,7 +170,7 @@ bool LoopVectorize::findLast(const Func &f, Reduction &r) const {
   const OpId x = f.operand(r.next, f.operand(r.next, 1) == r.phi ? 2 : 1);
   if (!isInLoop(f, x))
     return false;
-  const Induction *i = f[x].opc == Opcode::Trunc && f[x].flags & NSW ? inductionOf(f.operand(x, 0)) : inductionOf(x);
+  const Induction *i = f[x].opc == Opcode::Trunc && f[x].flags & NSW ? truncatedInduction(f, x) : inductionOf(x);
   if (!i || !(f[i->next].flags & NSW) || f[i->start].opc != Opcode::ConstInt)
     return false;
   const int64_t start = signExtend(f.constBits(r.start), m.types[f[r.start].type].bits),
@@ -453,7 +462,7 @@ bool LoopVectorize::markNeeds(const Func &f) {
         return false;
       if (def.opc == Opcode::Load) {
         mark(f.operand(op, 0), Scalar);
-      } else if (def.opc == Opcode::Trunc && isInLoop(f, f.operand(op, 0)) && inductionOf(f.operand(op, 0))) {
+      } else if (truncatedInduction(f, op)) {
         // An induction of its own.
       } else if (def.opc != Opcode::Phi && def.opc != Opcode::Store) {
         for (OpId v : f.operands(op))
@@ -654,17 +663,18 @@ OpId LoopVectorize::getVector(Func &f, OpId v, uint32_t part) {
 // The value of `v` in the first lane.
 OpId LoopVectorize::getScalar(const Func &f, OpId v) const { return isInLoop(f, v) ? scalars[index_of[v]] : v; }
 
-// Vectors of an induction for `op`, which has the values of `phi`, perhaps in
-// fewer bits.
+// Vectors of an induction for `op`, which is `phi` or truncates `phi` or `next`.
 void LoopVectorize::widenInduction(Func &f, OpId op, const Induction &x) {
   TypeId element = f[op].type, type = m.getVectorType(element, width);
   auto get = [&](uint64_t v) { return getInt(f, element, v); };
   OpId start = x.start;
   if (f[start].type != element)
     start = emit(f, vector_preheader, Opcode::Trunc, element, 0, {start});
+  const bool is_next = op != x.phi && f.operand(op, 0) == x.next;
   OpId steps = f.getConst(Opcode::ConstPoison, type, 0);
   for (uint32_t i = 0; i != width; ++i)
-    steps = emit(f, vector_preheader, Opcode::InsertElement, type, 0, {steps, get(i * x.step), getInt(f, i)});
+    steps =
+        emit(f, vector_preheader, Opcode::InsertElement, type, 0, {steps, get((i + is_next) * x.step), getInt(f, i)});
   OpId first = emit(f, vector_preheader, Opcode::Add, getSplat(f, start), steps);
   OpId phi = f.insertPhi(f.first(vector_body), type, 0, 2, loc);
   f.initOperand(phi, 0, first);
@@ -732,9 +742,8 @@ void LoopVectorize::widen(Func &f, uint32_t i) {
   const Op def = f[op];
   if (isAccess(def))
     return widenAccess(f, op, i);
-  if (def.opc == Opcode::Trunc && isInLoop(f, f.operand(op, 0)))
-    if (const Induction *x = inductionOf(f.operand(op, 0)))
-      return widenInduction(f, op, *x);
+  if (const Induction *x = truncatedInduction(f, op))
+    return widenInduction(f, op, *x);
   TypeId type = m.getVectorType(def.type, width);
   for (uint32_t p = 0; p != parts; ++p) {
     OpId operands[3];
