@@ -1364,19 +1364,27 @@ declare void @use64(i64)
 
 ; CHECK-LABEL: @is_constant
 ; CHECK-NEXT:  %2 = call i1 @llvm.is.constant.i32(i32 %0)
+; CHECK-NEXT:  %3 = call i1 @llvm.is.constant.p0(ptr @g)
 ; CHECK-NEXT:  call void @use1(i1 true)
 ; CHECK-NEXT:  call void @use1(i1 true)
 ; CHECK-NEXT:  call void @use1(i1 %2)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  call void @use1(i1 %3)
 define void @is_constant(i32 %0) {
   %a = call i1 @llvm.is.constant.i32(i32 5)
   %b = call i1 @llvm.is.constant.f64(double 1.0)
   %c = call i1 @llvm.is.constant.i32(i32 %0)
+  %d = call i1 @llvm.is.constant.p0(ptr null)
+  %e = call i1 @llvm.is.constant.p0(ptr @g)
   call void @use1(i1 %a)
   call void @use1(i1 %b)
   call void @use1(i1 %c)
+  call void @use1(i1 %d)
+  call void @use1(i1 %e)
   ret void
 }
 declare i1 @llvm.is.constant.i32(i32)
 declare i1 @llvm.is.constant.f64(double)
+declare i1 @llvm.is.constant.p0(ptr)
 
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

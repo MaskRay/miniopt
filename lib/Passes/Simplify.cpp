@@ -493,8 +493,10 @@ OpId Simplifier::simplifyLoad(OpId op) {
 // never becomes a constant.
 OpId Simplifier::simplifyCall(OpId op) {
   Intrinsic kind = m.calls[f[op].extra].kind;
-  if (kind == Intrinsic::IsConstant)
-    return isInt(f.operand(op, 0)) || f[f.operand(op, 0)].opc == Opcode::ConstFP ? getInt(f[op].type, 1) : OpId::None;
+  if (kind == Intrinsic::IsConstant) {
+    const Opcode opc = f[f.operand(op, 0)].opc;
+    return isConstant(opc) && opc <= Opcode::ConstNull ? getInt(f[op].type, 1) : OpId::None;
+  }
   if (kind == Intrinsic::Strlen) {
     const std::optional<uint64_t> length = stringLength(f, m, f.operand(op, 0));
     return length ? getInt(f[op].type, *length) : OpId::None;
