@@ -1612,4 +1612,50 @@ define void @op_of_select(i1 %0) {
   ret void
 }
 
+; CHECK-LABEL: @constant_overflow(
+; CHECK-NEXT:    call void @use64(i64 96)
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use64(i64 -1)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    ret void
+define void @constant_overflow() {
+  %a = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 4, i64 24)
+  %a0 = extractvalue { i64, i1 } %a, 0
+  call void @use64(i64 %a0)
+  %a1 = extractvalue { i64, i1 } %a, 1
+  call void @use1(i1 %a1)
+  %b = call { i64, i1 } @llvm.umul.with.overflow.i64(i64 -1, i64 -1)
+  %b1 = extractvalue { i64, i1 } %b, 1
+  call void @use1(i1 %b1)
+  %c = call { i64, i1 } @llvm.uadd.with.overflow.i64(i64 -1, i64 1)
+  %c1 = extractvalue { i64, i1 } %c, 1
+  call void @use1(i1 %c1)
+  %d = call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 -1, i64 1)
+  %d1 = extractvalue { i64, i1 } %d, 1
+  call void @use1(i1 %d1)
+  %e = call { i64, i1 } @llvm.usub.with.overflow.i64(i64 3, i64 4)
+  %e0 = extractvalue { i64, i1 } %e, 0
+  call void @use64(i64 %e0)
+  %e1 = extractvalue { i64, i1 } %e, 1
+  call void @use1(i1 %e1)
+  %f = call { i64, i1 } @llvm.ssub.with.overflow.i64(i64 3, i64 4)
+  %f1 = extractvalue { i64, i1 } %f, 1
+  call void @use1(i1 %f1)
+  %g = call { i64, i1 } @llvm.smul.with.overflow.i64(i64 -9223372036854775808, i64 -1)
+  %g1 = extractvalue { i64, i1 } %g, 1
+  call void @use1(i1 %g1)
+  ret void
+}
+declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.ssub.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
+declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

@@ -93,6 +93,7 @@ struct Simplifier {
   OpId simplifyGEP(OpId op);
   OpId simplifyExtractElement(OpId op);
   OpId simplifyExtractValue(OpId op);
+  OpId simplifyOverflow(OpId op);
   OpId simplifyPhi(OpId op);
   OpId simplifyLoad(OpId op);
   OpId simplifyBits(OpId op);
@@ -494,7 +495,34 @@ OpId Simplifier::simplifyExtractElement(OpId op) {
   return OpId::None;
 }
 
+// Extracts the result or the overflow bit of an intrinsic with two constants.
+OpId Simplifier::simplifyOverflow(OpId op) {
+  const OpId call = f.operand(op, 0);
+  const Intrinsic kind = m.calls[f[call].extra].kind;
+  if (kind < Intrinsic::SAddOverflow || kind > Intrinsic::UMulOverflow || !isInt(f.operand(call, 0)) ||
+      !isInt(f.operand(call, 1)))
+    return OpId::None;
+  const bool is_signed =
+      kind == Intrinsic::SAddOverflow || kind == Intrinsic::SSubOverflow || kind == Intrinsic::SMulOverflow;
+  const unsigned bits = m.types[f[f.operand(call, 0)].type].bits;
+  auto get = [&](uint32_t i) -> __int128 {
+    const uint64_t c = f.constBits(f.operand(call, i));
+    return is_signed ? __int128(signExtend(c, bits)) : __int128(c);
+  };
+  const __int128 a = get(0), b = get(1);
+  // The product of two unsigned numbers of 64 bits needs all 128.
+  const __int128 result = kind >= Intrinsic::SMulOverflow   ? __int128((unsigned __int128)a * (unsigned __int128)b)
+                          : kind >= Intrinsic::SSubOverflow ? a - b
+                                                            : a + b;
+  const uint64_t low = uint64_t(result) & lowBits(bits);
+  if (!f.words(op)[0])
+    return getInt(f[op].type, low);
+  return getInt(f[op].type, result != (is_signed ? __int128(signExtend(low, bits)) : __int128(low)));
+}
+
 OpId Simplifier::simplifyExtractValue(OpId op) {
+  if (f[f.operand(op, 0)].opc == Opcode::Call)
+    return simplifyOverflow(op);
   std::span<const uint32_t> wanted = f.words(op);
   for (OpId v = f.operand(op, 0); f[v].opc == Opcode::InsertValue; v = f.operand(v, 0)) {
     std::span<const uint32_t> inserted = f.words(v);
