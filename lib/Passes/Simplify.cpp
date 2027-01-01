@@ -52,7 +52,7 @@ struct Simplifier {
   OpId simplifyPhi(OpId op);
   OpId simplifyLoad(OpId op);
   OpId simplifyCall(OpId op);
-  std::span<const uint8_t> getData(OpId ptr) const;
+  std::span<const uint8_t> getData(OpId ptr) const { return constantData(f, m, ptr); }
 
   double getFloat(OpId v) const {
     uint64_t bits = f.constBits(v);
@@ -461,8 +461,7 @@ OpId Simplifier::simplifySelect(OpId op) {
   return OpId::None;
 }
 
-// The constant data from `ptr` on.
-std::span<const uint8_t> Simplifier::getData(OpId ptr) const {
+std::span<const uint8_t> constantData(const Func &f, const ModuleInfo &m, OpId ptr) {
   if (f[ptr].opc != Opcode::ConstSymbol)
     return {};
   const SymbolInfo &symbol = m.symbols[f[ptr].extra];
@@ -470,6 +469,12 @@ std::span<const uint8_t> Simplifier::getData(OpId ptr) const {
   if (!symbol.data || offset >= symbol.size)
     return {};
   return {symbol.data + offset, symbol.size - offset};
+}
+
+std::optional<uint64_t> stringLength(const Func &f, const ModuleInfo &m, OpId ptr) {
+  const std::span<const uint8_t> data = constantData(f, m, ptr);
+  const auto nul = std::ranges::find(data, 0);
+  return nul == data.end() ? std::nullopt : std::optional<uint64_t>(nul - data.begin());
 }
 
 OpId Simplifier::simplifyLoad(OpId op) {
@@ -488,9 +493,8 @@ OpId Simplifier::simplifyLoad(OpId op) {
 OpId Simplifier::simplifyCall(OpId op) {
   Intrinsic kind = m.calls[f[op].extra].kind;
   if (kind == Intrinsic::Strlen) {
-    std::span<const uint8_t> data = getData(f.operand(op, 0));
-    auto nul = std::ranges::find(data, 0);
-    return nul == data.end() ? OpId::None : getInt(f[op].type, nul - data.begin());
+    const std::optional<uint64_t> length = stringLength(f, m, f.operand(op, 0));
+    return length ? getInt(f[op].type, *length) : OpId::None;
   }
   if (kind != Intrinsic::Strcmp && kind != Intrinsic::Strncmp && kind != Intrinsic::Memcmp)
     return OpId::None;

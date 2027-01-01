@@ -24,9 +24,9 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-PASSES = ("sroa simplifycfg tail-recursion loop-rotate loop-unroll instcombine jump-threading gvn licm "
+PASSES = ("sroa simplifycfg tail-recursion loop-rotate loop-unroll instcombine expand-strcmp jump-threading gvn licm "
           "register-promotion indvar-widen").split()
-ALL = ("sroa,simplifycfg,tail-recursion,loop-rotate,loop-unroll,sroa,instcombine,jump-threading,gvn,licm,"
+ALL = ("sroa,simplifycfg,tail-recursion,loop-rotate,loop-unroll,sroa,instcombine,expand-strcmp,jump-threading,gvn,licm,"
        "register-promotion,indvar-widen,simplifycfg,loop-vectorize,simplifycfg")
 PREDICATES = "eq ne ugt uge ult ule sgt sge slt sle".split()
 HEADER = """@g = global [4 x i32] zeroinitializer, align 16

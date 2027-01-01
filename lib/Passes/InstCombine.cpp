@@ -765,11 +765,7 @@ bool InstCombine::foldPow(Func &f, OpId op) {
 bool InstCombine::foldStrcmp(Func &f, OpId op) {
   for (uint32_t i = 0; i != 2; ++i) {
     OpId empty = f.operand(op, i), other = f.operand(op, !i);
-    if (f[empty].opc != Opcode::ConstSymbol)
-      continue;
-    const SymbolInfo &symbol = m.symbols[f[empty].extra];
-    const uint64_t offset = f.symbolOffset(empty);
-    if (!symbol.data || offset >= symbol.size || symbol.data[offset])
+    if (stringLength(f, m, empty) != 0)
       continue;
     OpId byte = f.insert(op, Opcode::Load, m.getIntType(8), 0, {other});
     if (i)

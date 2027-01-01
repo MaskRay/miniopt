@@ -2,6 +2,8 @@
 #pragma once
 
 #include "IR/IR.h"
+#include <optional>
+#include <span>
 
 namespace miniopt {
 // Predicates of ICmp in LLVM's order.
@@ -56,6 +58,11 @@ struct ValueRange {
     return distance < size && r.size <= size - distance;
   }
 };
+
+// Returns the constant data from `ptr` to the end of its variable, or an empty span.
+std::span<const uint8_t> constantData(const Func &f, const ModuleInfo &m, OpId ptr);
+// Returns the length of the constant string at `ptr`, or nullopt.
+std::optional<uint64_t> stringLength(const Func &f, const ModuleInfo &m, OpId ptr);
 
 // An existing value or a constant that equals the result of `op`, or None.
 // The operands of `op` are not replaced by other values already.

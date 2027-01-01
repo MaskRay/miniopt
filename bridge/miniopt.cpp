@@ -27,11 +27,12 @@ using namespace miniopt;
 #define OPTIONS_STRUCT_DEFS
 #include "MinioptOptions.inc"
 
-const char *const default_passes[] = {"lower-expect",       "inline",         "sroa",        "simplifycfg",
-                                      "tail-recursion",     "loop-rotate",    "loop-unroll", "sroa",
-                                      "instcombine",        "jump-threading", "gvn",         "licm",
-                                      "register-promotion", "indvar-widen",   "simplifycfg", "loop-deletion",
-                                      "loop-vectorize",     "simplifycfg",    "tail-calls",  "memory-records"};
+const char *const default_passes[] = {
+    "lower-expect",   "inline",        "sroa",           "simplifycfg",        "tail-recursion",
+    "loop-rotate",    "loop-unroll",   "sroa",           "instcombine",        "expand-strcmp",
+    "jump-threading", "gvn",           "licm",           "register-promotion", "indvar-widen",
+    "simplifycfg",    "loop-deletion", "loop-vectorize", "simplifycfg",        "tail-calls",
+    "memory-records"};
 
 static void check(const Func &f, const ModuleInfo &m, StringRef name, StringRef when) {
   std::string error = verify(f, m);
@@ -73,6 +74,7 @@ constexpr NamedPass all_passes[] = {
     {"loop-rotate", run<LoopRotate>},
     {"loop-unroll", run<LoopUnroll>},
     {"instcombine", run<InstCombine>},
+    {"expand-strcmp", run<ExpandStrcmp>},
     {"jump-threading", run<JumpThreading>},
     {"gvn", run<GVN>},
     {"licm", run<LICM>},

@@ -382,6 +382,20 @@ public:
   bool run(Func &f);
 };
 
+// Replaces strcmp and strncmp with a short constant string by comparisons of bytes, if only equality matters. Jump
+// threading then branches on them directly.
+class ExpandStrcmp : Pass {
+  // With the null byte.
+  static constexpr uint64_t max_bytes = 4;
+
+  uint64_t numBytes(const Func &f, OpId call, OpId string) const;
+  void expand(Func &f, OpId call, OpId x, OpId string, uint64_t num_bytes);
+
+public:
+  using Pass::Pass;
+  bool run(Func &f);
+};
+
 // Lets the predecessors for which a branch is decided skip it. Those that lead
 // to one successor share a copy of the block.
 class JumpThreading : Pass {
