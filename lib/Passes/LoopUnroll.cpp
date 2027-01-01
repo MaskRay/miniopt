@@ -37,11 +37,12 @@ bool LoopUnroll::mayFold(const Func &f, OpId v, uint32_t loop, unsigned &budget)
   return true;
 }
 
-// Fills body and live_outs. Returns whether `loop` may be copied.
+// Fills body and live_outs, and sets size to that of the loop. Returns whether `loop` may be copied.
 bool LoopUnroll::collect(const Func &f, uint32_t loop) {
   body.clear();
   live_outs.clear();
-  uint32_t size = 0;
+  uint32_t num_ops = 0;
+  size = 0;
   bool has_test = false;
   unsigned budget = 32;
   for (uint32_t i = li.loops[loop].header; i != dt.rpo.size(); ++i) {
@@ -59,8 +60,10 @@ bool LoopUnroll::collect(const Func &f, uint32_t loop) {
       is_invariant[op] = isArithmetic(f[op].opc) && std::ranges::all_of(f.operands(op), [&](OpId v) {
                            return !li.contains(loop, f, v) || is_invariant[v];
                          });
-      if ((isCall(f[op].opc) && m.calls[f[op].extra].no_duplicate) || ++size > max_copied)
+      if ((isCall(f[op].opc) && m.calls[f[op].extra].no_duplicate) || ++num_ops > max_copied)
         return false;
+      if (f[op].opc != Opcode::Phi)
+        size += isCall(f[op].opc) ? 1 + f[op].numOperands() : 1;
     }
   }
   if (!has_test)
@@ -253,7 +256,7 @@ bool LoopUnroll::copyIteration(Func &f, uint32_t loop, BlockId &header) {
         copy_records(f.recordsAfter(op));
       }
     decided |= copyTerminator(f, loop, n, next_header);
-    if (size > max_size || num_copied > max_copied)
+    if (size > size_limit || num_copied > max_copied)
       return false;
   }
   for (uint32_t n : inner_headers)
@@ -288,6 +291,7 @@ bool LoopUnroll::unroll(Func &f, uint32_t loop) {
   if (p == BlockId::None || f.numPreds(h) != 2 || !collect(f, loop))
     return false;
   uint32_t entry = f.preds(h)[1] == p, first_block = f.numBlocks(), first_def = def_blocks.size();
+  size_limit = m.functions[f.index].optimizes_size ? std::min(size, max_size) : max_size;
   size = num_copied = 0;
   exits.clear();
   exit_values.clear();

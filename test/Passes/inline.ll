@@ -1074,6 +1074,96 @@ define void @loop_caller() !dbg !21 {
   ret void
 }
 
+; With optsize or minsize, the caller only takes a callee of this size if it is inline.
+; CHECK-LABEL: define i32 @calls_sized(
+; CHECK-NOT:     call
+; CHECK-LABEL: define i32 @small_calls_sized(
+; CHECK:         call i32 @sized(
+; CHECK-NOT:     call
+; CHECK:         ret i32
+; CHECK-LABEL: define i32 @smaller_calls_sized(
+; CHECK:         call i32 @sized(
+; CHECK:         ret i32
+define i32 @sized(i32 %v0) {
+  %v1 = xor i32 %v0, 3
+  %v2 = mul i32 %v1, 4
+  %v3 = xor i32 %v2, 5
+  %v4 = mul i32 %v3, 6
+  %v5 = xor i32 %v4, 7
+  %v6 = mul i32 %v5, 8
+  %v7 = xor i32 %v6, 9
+  %v8 = mul i32 %v7, 10
+  %v9 = xor i32 %v8, 11
+  %v10 = mul i32 %v9, 12
+  %v11 = xor i32 %v10, 13
+  %v12 = mul i32 %v11, 14
+  %v13 = xor i32 %v12, 15
+  %v14 = mul i32 %v13, 16
+  %v15 = xor i32 %v14, 17
+  %v16 = mul i32 %v15, 18
+  %v17 = xor i32 %v16, 19
+  %v18 = mul i32 %v17, 20
+  %v19 = xor i32 %v18, 21
+  %v20 = mul i32 %v19, 22
+  %v21 = xor i32 %v20, 23
+  %v22 = mul i32 %v21, 24
+  %v23 = xor i32 %v22, 25
+  %v24 = mul i32 %v23, 26
+  %v25 = xor i32 %v24, 27
+  %v26 = mul i32 %v25, 28
+  %v27 = xor i32 %v26, 29
+  %v28 = mul i32 %v27, 30
+  %v29 = xor i32 %v28, 31
+  %v30 = mul i32 %v29, 32
+  ret i32 %v30
+}
+define i32 @sized_inline(i32 %v0) inlinehint {
+  %v1 = xor i32 %v0, 3
+  %v2 = mul i32 %v1, 4
+  %v3 = xor i32 %v2, 5
+  %v4 = mul i32 %v3, 6
+  %v5 = xor i32 %v4, 7
+  %v6 = mul i32 %v5, 8
+  %v7 = xor i32 %v6, 9
+  %v8 = mul i32 %v7, 10
+  %v9 = xor i32 %v8, 11
+  %v10 = mul i32 %v9, 12
+  %v11 = xor i32 %v10, 13
+  %v12 = mul i32 %v11, 14
+  %v13 = xor i32 %v12, 15
+  %v14 = mul i32 %v13, 16
+  %v15 = xor i32 %v14, 17
+  %v16 = mul i32 %v15, 18
+  %v17 = xor i32 %v16, 19
+  %v18 = mul i32 %v17, 20
+  %v19 = xor i32 %v18, 21
+  %v20 = mul i32 %v19, 22
+  %v21 = xor i32 %v20, 23
+  %v22 = mul i32 %v21, 24
+  %v23 = xor i32 %v22, 25
+  %v24 = mul i32 %v23, 26
+  %v25 = xor i32 %v24, 27
+  %v26 = mul i32 %v25, 28
+  %v27 = xor i32 %v26, 29
+  %v28 = mul i32 %v27, 30
+  %v29 = xor i32 %v28, 31
+  %v30 = mul i32 %v29, 32
+  ret i32 %v30
+}
+define i32 @calls_sized(i32 %0) {
+  %a = call i32 @sized(i32 %0)
+  ret i32 %a
+}
+define i32 @small_calls_sized(i32 %0) optsize {
+  %a = call i32 @sized(i32 %0)
+  %b = call i32 @sized_inline(i32 %a)
+  ret i32 %b
+}
+define i32 @smaller_calls_sized(i32 %0) minsize {
+  %a = call i32 @sized(i32 %0)
+  ret i32 %a
+}
+
 ; CHECK: attributes #[[#NULL]] = { null_pointer_is_valid }
 ; CHECK-DAG:   [[B]] = !DILocation(line: 12, scope: !{{[0-9]+}}, inlinedAt: [[AT:![0-9]+]])
 ; CHECK-DAG:   [[LOOP]] = distinct !{[[LOOP]], [[S:![0-9]+]], [[E:![0-9]+]], [[P:![0-9]+]]}

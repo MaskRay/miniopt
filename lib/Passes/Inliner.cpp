@@ -327,6 +327,7 @@ bool Inliner::isWorthwhile(const Func &f, const Site &site, uint32_t callee, con
   const Func &g = graph[callee];
   int limit = site.frequency < cold_frequency || info.is_cold ? cold_threshold
               : info.inline_hint                              ? hint_threshold
+              : m.functions[f.index].optimizes_size           ? size_threshold
                                                               : threshold;
   limit += limit * int(s.bonus_percent) / 100;
   uint32_t num_args = f[site.call].numOperands() - 1;

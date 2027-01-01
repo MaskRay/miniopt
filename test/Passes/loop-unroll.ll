@@ -444,3 +444,29 @@ loop:
 exit:
   ret void
 }
+
+; With optsize, a loop is unrolled only if that leaves no more ops: not 8 calls, but one.
+; CHECK-LABEL: @optimize_size(
+; CHECK:         phi i32
+; CHECK:         call void @use(i32
+; CHECK:         br i1
+; CHECK-NOT:     phi
+; CHECK:         call void @use(i32 0)
+; CHECK-NEXT:    ret void
+define void @optimize_size() optsize {
+  br label %a
+a:
+  %i = phi i32 [ 0, %0 ], [ %i2, %a ]
+  call void @use(i32 %i)
+  %i2 = add i32 %i, 1
+  %c = icmp ult i32 %i2, 8
+  br i1 %c, label %a, label %b
+b:
+  %j = phi i32 [ 0, %a ], [ %j2, %b ]
+  call void @use(i32 %j)
+  %j2 = add i32 %j, 1
+  %d = icmp ult i32 %j2, 1
+  br i1 %d, label %b, label %e
+e:
+  ret void
+}

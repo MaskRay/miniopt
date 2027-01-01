@@ -890,8 +890,9 @@ void Bitcode::addFunctions() {
                        (!g.comdat || comdat_users[g.comdat] == 1);
     const Attribute *no_tail_calls = findAttribute(g.attributes, function_index, "disable-tail-calls");
     const Attribute *target = findAttribute(g.attributes, function_index, "target-features");
-    i.no_vectorize = has(AttrNoImplicitFloat) || has(AttrMinSize) || has(AttrOptimizeForSize) ||
-                     has(AttrOptimizeNone) || !hasVectorRegisters(triple, target ? target->text : std::string_view());
+    i.optimizes_size = has(AttrMinSize) || has(AttrOptimizeForSize);
+    i.no_vectorize = i.optimizes_size || has(AttrNoImplicitFloat) || has(AttrOptimizeNone) ||
+                     !hasVectorRegisters(triple, target ? target->text : std::string_view());
     i.no_tail_recursion = fieldsOf(types[g.type])[0] || (no_tail_calls && no_tail_calls->text == "true");
     info.symbols[b.global].function = info.functions.push(i);
   }

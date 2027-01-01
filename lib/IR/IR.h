@@ -273,6 +273,8 @@ struct FunctionInfo {
   bool no_tail_recursion;
   // It must not use vector registers, or must stay small.
   bool no_vectorize;
+  // optsize or minsize: passes that copy code have lower limits.
+  bool optimizes_size;
   // The function that runs is this body, not a copy that was optimized otherwise.
   bool is_exact;
   // Calls in the functions of the module before inlining.
