@@ -344,6 +344,7 @@ private:
   bool foldTrunc(Func &f, OpId op);
   bool foldBinary(Func &f, OpId op);
   bool foldCast(Func &f, OpId op);
+  bool foldOpOfSelect(Func &f, OpId op);
   bool foldICmp(Func &f, OpId op);
   bool foldICmpConstant(Func &f, OpId op);
   bool foldRangeTests(Func &f, OpId op, OpId a, OpId b, bool is_and);

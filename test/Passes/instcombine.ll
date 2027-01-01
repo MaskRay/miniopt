@@ -1578,4 +1578,38 @@ define ptr @constant_addresses(i64 %0, i32 %1, ptr %2) {
   ret ptr %r
 }
 
+; The second select stays for @use, so only a comparison is folded into it.
+; CHECK-LABEL: @op_of_select(
+; CHECK-NEXT:    [[A:%.*]] = select i1 %0, i32 40, i32 34
+; CHECK-NEXT:    call void @use(i32 [[A]])
+; CHECK-NEXT:    [[B:%.*]] = select i1 %0, i32 2, i32 7
+; CHECK-NEXT:    call void @use(i32 [[B]])
+; CHECK-NEXT:    [[C:%.*]] = select i1 %0, i64 -3, i64 5
+; CHECK-NEXT:    call void @use64(i64 [[C]])
+; CHECK-NEXT:    [[S:%.*]] = select i1 %0, i32 52, i32 46
+; CHECK-NEXT:    call void @use(i32 [[S]])
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    [[D:%.*]] = add i32 [[S]], -13
+; CHECK-NEXT:    call void @use(i32 [[D]])
+; CHECK-NEXT:    ret void
+define void @op_of_select(i1 %0) {
+  %a = select i1 %0, i32 52, i32 46
+  %a1 = add i32 %a, -12
+  call void @use(i32 %a1)
+  %b = select i1 %0, i32 8, i32 3
+  %b1 = sub i32 10, %b
+  call void @use(i32 %b1)
+  %c = select i1 %0, i32 -3, i32 5
+  %c1 = sext i32 %c to i64
+  call void @use64(i64 %c1)
+  %s = select i1 %0, i32 52, i32 46
+  call void @use(i32 %s)
+  %s1 = add i32 %s, -12
+  %s2 = icmp sgt i32 %s1, 58
+  call void @use1(i1 %s2)
+  %s3 = add i32 %s, -13
+  call void @use(i32 %s3)
+  ret void
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

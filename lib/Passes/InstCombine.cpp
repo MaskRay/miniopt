@@ -235,6 +235,35 @@ bool InstCombine::foldTrunc(Func &f, OpId op) {
                 {f.insert(op, Opcode::LShr, int32, 0, {y, getInt(f, int32, f.constBits(f.operand(x, 1)))})});
 }
 
+// `op`, a binary operator or a cast, has a select of two constants and otherwise only a constant as operands.
+bool InstCombine::foldOpOfSelect(Func &f, OpId op) {
+  const Op def = f[op];
+  const uint32_t num = def.numOperands(), i = f[f.operand(op, 0)].opc != Opcode::Select;
+  if (i == num || f[f.operand(op, i)].opc != Opcode::Select ||
+      (num == 2 && f[f.operand(op, 1 - i)].opc != Opcode::ConstInt))
+    return false;
+  const OpId select = f.operand(op, i);
+  // With another use of the select there would be two. But a comparison of the new one is its condition or a constant.
+  bool is_compared = true;
+  for (UseRef u : f.uses(op))
+    is_compared &= f[u.user].opc == Opcode::ICmp;
+  if (!is_compared && !f.hasOneUse(select))
+    return false;
+  OpId arms[2], operands[2] = {f.operand(op, 0), f.operand(op, num - 1)};
+  for (uint32_t j = 0; j != 2; ++j) {
+    operands[i] = f.operand(select, j + 1);
+    if (f[operands[i]].opc != Opcode::ConstInt)
+      return false;
+    const OpId trial = f.create(def.opc, def.type, def.flags, {operands, num});
+    f.insertBefore(op, trial);
+    arms[j] = simplify(f, m, trial);
+    f.erase(trial);
+    if (arms[j] == OpId::None || f[arms[j]].opc != Opcode::ConstInt)
+      return false;
+  }
+  return change(f, op, OpOfSelect, Opcode::Select, 0, {f.operand(select, 0), arms[0], arms[1]});
+}
+
 bool InstCombine::foldBinary(Func &f, OpId op) {
   const Op def = f[op];
   TypeId t = def.type;
@@ -247,6 +276,8 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
   }
   if (!isInt(t))
     return false;
+  if (foldOpOfSelect(f, op))
+    return true;
   unsigned bits = m.types[t].bits;
   if (def.opc == Opcode::Add && x == y && bits > 1)
     return change(f, op, Double, Opcode::Shl, def.flags & (NUW | NSW), {x, getInt(f, t, 1)});
@@ -385,6 +416,8 @@ bool InstCombine::foldCast(Func &f, OpId op) {
   const Op inner = f[x];
   if (!isInt(def.type) || !isInt(inner.type))
     return false;
+  if (foldOpOfSelect(f, op))
+    return true;
   if (def.opc == Opcode::Trunc && foldTrunc(f, op))
     return true;
   if (inner.opc != Opcode::Trunc && !isExt(inner.opc))

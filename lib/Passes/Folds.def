@@ -28,6 +28,7 @@ FOLD(CompareSelectNull) // select (X, Y, null) == null -> select (X, Y == null, 
 FOLD(CompareGEP)      // GEP X, Y == GEP X, Z -> Y == Z
 FOLD(SelectBool)      // select X, 1, 0 -> zext X
 FOLD(SelectNot)       // select !X, Y, Z -> select X, Z, Y
+FOLD(OpOfSelect)      // select (X, C, C) + C -> select X, C, C, the same for casts
 FOLD(BranchNot)       // the same for a branch
 FOLD(LoadOfSelect)    // load (select X, Y, Z) -> select X, (load Y), (load Z)
 FOLD(StoreUndef)
