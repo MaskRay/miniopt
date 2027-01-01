@@ -308,6 +308,10 @@ OpId Simplifier::simplifyCast(OpId op) {
     if ((def.opc == Opcode::SIToFP || def.opc == Opcode::UIToFP) && c >= min && c <= 1ll << 53)
       return getFloatConst(t, double(c));
   }
+  // ptrtoint (inttoptr y). The other direction would change the provenance.
+  if (def.opc == Opcode::PtrToInt && f[x].opc == Opcode::IntToPtr && f[f.operand(x, 0)].type == t &&
+      to.bits == m.types[from].bits)
+    return f.operand(x, 0);
   // trunc (ext y) back to the type of y.
   if (def.opc == Opcode::Trunc && (f[x].opc == Opcode::ZExt || f[x].opc == Opcode::SExt) &&
       f[f.operand(x, 0)].type == t)
@@ -352,6 +356,17 @@ OpId Simplifier::simplifyICmp(OpId op) {
   if (x == y)
     return getInt(t, evaluate(p, 0, 0, 1));
   if (compared.kind != TypeKind::Int) {
+    // null or inttoptr C
+    auto get_address = [&](OpId v) -> std::optional<uint64_t> {
+      if (f[v].opc == Opcode::ConstNull)
+        return 0;
+      if (f[v].opc == Opcode::IntToPtr && isInt(f.operand(v, 0)))
+        return f.constBits(f.operand(v, 0)) & lowBits(compared.bits);
+      return std::nullopt;
+    };
+    if (compared.kind == TypeKind::Ptr)
+      if (const auto a = get_address(x), b = get_address(y); a && b)
+        return getInt(t, evaluate(p, *a, *b, compared.bits));
     // The address of an object is not null.
     if (p > Pred::NE || compared.kind != TypeKind::Ptr)
       return OpId::None;

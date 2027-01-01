@@ -1542,4 +1542,40 @@ define i32 @mask_of_select(i1 %0) {
   ret i32 %y
 }
 
+; Error numbers as pointers.
+; CHECK-LABEL: @constant_addresses(
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use64(i64 %0)
+; CHECK-NEXT:    [[P:%.*]] = inttoptr i32 %1 to ptr
+; CHECK-NEXT:    [[I:%.*]] = ptrtoint ptr [[P]] to i32
+; CHECK-NEXT:    call void @use(i32 [[I]])
+; CHECK-NEXT:    [[A:%.*]] = ptrtoint ptr %2 to i64
+; CHECK-NEXT:    [[Q:%.*]] = inttoptr i64 [[A]] to ptr
+; CHECK-NEXT:    ret ptr [[Q]]
+define ptr @constant_addresses(i64 %0, i32 %1, ptr %2) {
+  %a = inttoptr i64 -2 to ptr
+  %b = inttoptr i64 -19 to ptr
+  %c = icmp eq ptr %a, %b
+  call void @use1(i1 %c)
+  %d = icmp ugt ptr %a, %b
+  call void @use1(i1 %d)
+  %e = icmp eq ptr null, %a
+  call void @use1(i1 %e)
+  %z = inttoptr i64 0 to ptr
+  %f = icmp eq ptr %z, null
+  call void @use1(i1 %f)
+  %p = inttoptr i64 %0 to ptr
+  %i = ptrtoint ptr %p to i64
+  call void @use64(i64 %i)
+  %q = inttoptr i32 %1 to ptr
+  %j = ptrtoint ptr %q to i32
+  call void @use(i32 %j)
+  %k = ptrtoint ptr %2 to i64
+  %r = inttoptr i64 %k to ptr
+  ret ptr %r
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}
