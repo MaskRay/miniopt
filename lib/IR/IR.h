@@ -809,7 +809,7 @@ public:
   // the start of `to`, gets one there. Its value is None unless the same constant, argument, alloca or phi of `to`
   // holds on all incoming edges. `is_erased`: `from` is about to be erased.
   void forgetRecords(BlockId from, BlockId to, bool is_erased = true);
-  // Erases the records of each variable that has no record with a value.
+  // Erases the records of each variable that has no record with a value, or that is of an inlined call without code.
   void eraseUnknownVariables(Temp &temp);
   // Moves the records at the start of a block behind `op`, its first op that is not a phi, as they may refer to `op`.
   void moveRecordsBehind(OpId op);

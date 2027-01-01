@@ -54,6 +54,8 @@ template <class T, class Id = uint32_t> class Vec {
 
 public:
   Vec() = default;
+  // `n` copies of `x`.
+  template <class A> Vec(A &a, uint32_t n, T x) { assign(a, n, x); }
   Vec(Vec &&other) noexcept { swap(other); }
   Vec &operator=(Vec &&other) noexcept {
     swap(other);

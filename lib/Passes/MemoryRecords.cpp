@@ -67,8 +67,7 @@ void recordLostStore(Func &f, const ModuleInfo &m, OpId op) {
 // each of which is in memory as a whole or not at all.
 void MemoryRecords::findParts(Func &f) {
   enum : uint8_t { InMemory = 1, HasValue = 2, Both = 3 };
-  Vec<uint8_t> kinds;
-  kinds.assign(temp, f.numInstances(), 0);
+  Vec<uint8_t> kinds(temp, f.numInstances(), 0);
   auto is_home = [](const DebugRecord &r) { return r.is_home || (r.is_address && !r.is_indirect); };
   bool any = false;
   for (const DebugRecord &r : f.allRecords())
@@ -199,8 +198,7 @@ bool MemoryRecords::run(Func &f) {
   computeRPO(f, temp, rpo);
   const uint32_t num_words = (parts.size() + 63) / 64;
   // By block, `num_words` words each: bit set of the parts that may not be in memory at its start.
-  Vec<uint64_t> at_start;
-  at_start.assign(temp, f.numBlocks() * num_words, 0);
+  Vec<uint64_t> at_start(temp, f.numBlocks() * num_words, 0);
   auto enter = [&](BlockId b) {
     lost.clear();
     lost.append(temp, std::span<const uint64_t>(&at_start[uint32_t(b) * num_words], num_words));

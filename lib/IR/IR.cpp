@@ -575,8 +575,7 @@ void eraseWithOperands(Func &f, const ModuleInfo &m, OpId op) {
 void removeUnreachable(Func &f, const Vec<BlockId> &rpo) {
   if (rpo.size() == f.numLiveBlocks())
     return;
-  Vec<bool, BlockId> reached;
-  reached.assign(f.temp(), f.numBlocks(), false);
+  Vec<bool, BlockId> reached(f.temp(), f.numBlocks(), false);
   for (BlockId b : rpo)
     reached[b] = true;
   for (BlockId b : rpo)
@@ -596,9 +595,8 @@ OpId firstNonPhi(const Func &f, BlockId b) {
 }
 
 void computeRPO(const Func &f, Temp &temp, Vec<BlockId> &rpo) {
-  Vec<bool, BlockId> seen;
+  Vec<bool, BlockId> seen(temp, f.numBlocks(), false);
   Vec<WalkFrame> stack;
-  seen.assign(temp, f.numBlocks(), false);
   stack.extend(temp, f.numBlocks());
   rpo.clear();
   auto enter = [&](BlockId b, BlockId) { return !std::exchange(seen[b], true); };

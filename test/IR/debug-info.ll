@@ -544,7 +544,7 @@ define internal i32 @straight(i32 %x) !dbg !70 {
     #dbg_value(i32 poison, !164, !DIExpression(), !163)
     #dbg_value(i32 poison, !165, !DIExpression(), !163)
     #dbg_label(!166, !163)
-  %y = add i32 %x, 1
+  %y = add i32 %x, 1, !dbg !163
     #dbg_value(i32 %y, !165, !DIExpression(), !163)
   ret i32 %y
 }
@@ -576,6 +576,35 @@ define i32 @inlined(i32 %a) !dbg !72 {
   ret i32 %s
 }
 
+; Calls do not copy the records of @without_code: no op is in it. Only an op of @straight is in @forward.
+define internal void @without_code(i32 %x) !dbg !175 {
+    #dbg_value(i32 %x, !177, !DIExpression(), !176)
+    #dbg_label(!178, !176)
+  ret void, !dbg !176
+}
+define internal i32 @forward(i32 %x) !dbg !179 {
+    #dbg_value(i32 %x, !181, !DIExpression(), !180)
+  call void @without_code(i32 %x), !dbg !180
+  %y = call i32 @straight(i32 %x), !dbg !180
+  ret i32 %y, !dbg !180
+}
+define internal i32 @forward_again(i32 %x) !dbg !182 {
+  %y = call i32 @forward(i32 %x), !dbg !183
+  ret i32 %y, !dbg !183
+}
+
+; INLINE-LABEL: @calls_without_code(
+; INLINE-NEXT:    #dbg_value(i32 %0, ![[FORWARDED:[0-9]+]], !DIExpression(),
+; INLINE-NEXT:    #dbg_value(i32 poison,
+; INLINE-NEXT:    #dbg_label(
+; INLINE-NEXT:    add i32 %0, 1
+; INLINE-NEXT:    #dbg_value(i32 %{{.*}}, !{{[0-9]+}}, !DIExpression(),
+; INLINE-NEXT:    ret i32
+define i32 @calls_without_code(i32 %a) !dbg !184 {
+  %r = call i32 @forward_again(i32 %a), !dbg !185
+  ret i32 %r, !dbg !185
+}
+
 ; Without a location, the call cannot be the place of an inlined variable.
 ; INLINE-LABEL: @no_location(
 ; INLINE-NOT:     #dbg_value
@@ -583,6 +612,7 @@ define i32 @inlined(i32 %a) !dbg !72 {
 ; INLINE-DAG:   ![[AT1]] = !DILocation(line: 1, scope: !{{[0-9]+}}, inlinedAt: !{{[0-9]+}})
 ; INLINE-DAG:   ![[AT2]] = !DILocation(line: 1, scope: !{{[0-9]+}}, inlinedAt: !{{[0-9]+}})
 ; INLINE-DAG:   ![[LOC]] = !DILocation(line: 1, scope: !{{[0-9]+}})
+; INLINE-DAG:   ![[FORWARDED]] = !DILocalVariable(name: "forwarded"
 define i32 @no_location(i32 %a) {
   %r = call i32 @callee(i32 %a, i1 false)
   ret i32 %r
@@ -1097,3 +1127,14 @@ declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
 !172 = !DILocalVariable(name: "x", scope: !170, file: !1, line: 1, type: !145)
 !173 = !DILocalVariable(name: "z", scope: !170, file: !1, line: 1, type: !4)
 !174 = !DILocalVariable(name: "w", scope: !170, file: !1, line: 1, type: !145)
+!175 = distinct !DISubprogram(name: "without_code", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!176 = !DILocation(line: 1, scope: !175)
+!177 = !DILocalVariable(name: "x", scope: !175, file: !1, line: 1, type: !4)
+!178 = !DILabel(scope: !175, name: "l", file: !1, line: 1)
+!179 = distinct !DISubprogram(name: "forward", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!180 = !DILocation(line: 1, scope: !179)
+!181 = !DILocalVariable(name: "forwarded", scope: !179, file: !1, line: 1, type: !4)
+!182 = distinct !DISubprogram(name: "forward_again", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!183 = !DILocation(line: 1, scope: !182)
+!184 = distinct !DISubprogram(name: "calls_without_code", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!185 = !DILocation(line: 1, scope: !184)

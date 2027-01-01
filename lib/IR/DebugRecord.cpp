@@ -82,6 +82,16 @@ void Func::eraseUnknownVariables(Temp &temp) {
     is_known.push(temp, i.is_label);
   for (const DebugRecord &r : records)
     is_known[r.instance] |= !r.is_erased && r.value != OpId::None;
+  // By inlined call; also set if an op is in a call inlined into it.
+  Vec<bool> has_code(temp, inlined_calls.size(), false);
+  for (uint32_t b = 0; b != blocks.size(); ++b)
+    for (OpId op : ops(BlockId(b)))
+      for (uint32_t call = getInlinedLoc(attachments[op].loc).call; call != ~0u && !has_code[call];
+           call = getInlinedLoc(inlined_calls[call]).call)
+        has_code[call] = true;
+  for (uint32_t i = 0; i != instances.size(); ++i)
+    if (const uint32_t call = getInlinedLoc(instances[i].loc).call; call != ~0u)
+      is_known[i] &= has_code[call];
   for (DebugRecord &r : records)
     r.is_erased |= !is_known[r.instance];
 }
