@@ -16,9 +16,29 @@ bool JumpThreading::mayBeKnown(const Func &f, BlockId b, OpId v) const {
   return false;
 }
 
-// The value of `v` on the edge from `p` to `b` if a branch on it decides
-// that, or v.
+// Returns the constant that stands for `v` at the end of `p` in a copy of the block of `v`, or `v`. repairUses() would
+// put it there only after the round, so a chain of blocks that test the same flag would need a round for each.
+OpId JumpThreading::readCopy(const Func &f, OpId v, BlockId p) const {
+  const BlockId b = f[v].block;
+  if (isConstant(f[v].opc) || uint32_t(b) >= is_dead.size() || !is_dead[b] || uint32_t(p) >= dt.number.size())
+    return v;
+  const Threaded &t = threaded[threaded_index[b]];
+  // Searching the copies of a switch would be quadratic.
+  for (uint32_t i = 0; t.num_blocks <= 3 && i != t.num_blocks - 1; ++i) {
+    const BlockId s = f.succs(copy_blocks[t.first_block + i])[0];
+    // `s` had `b` as its only predecessor, and has the copy now.
+    if (uint32_t(s) < dt.number.size() && f.numPreds(s) == 2 && dt.dominates(dt.number[s], dt.number[p])) {
+      assert(live_out_index[v] != none);
+      const OpId copy = values[t.first_value + i * t.num_live_outs + live_out_index[v]];
+      return isConstant(f[copy].opc) ? copy : v;
+    }
+  }
+  return v;
+}
+
+// The value of `v` on the edge from `p` to `b` if a branch on it, or a copy of its block, decides that, or v.
 OpId JumpThreading::lookUp(Func &f, BlockId b, OpId v, BlockId p) const {
+  v = readCopy(f, v, p);
   if (isConstant(f[v].opc))
     return v;
   for (UseRef u : f.uses(v)) {
@@ -31,7 +51,7 @@ OpId JumpThreading::lookUp(Func &f, BlockId b, OpId v, BlockId p) const {
       // it has a copy.
       if (q == p ? s == b
                  : f.numPreds(s) == 1 && uint32_t(p) < dt.number.size() && uint32_t(s) < dt.number.size() &&
-                       !is_threaded[s] && dt.dominates(dt.number[s], dt.number[p]))
+                       threaded_index[s] == none && dt.dominates(dt.number[s], dt.number[p]))
         return getInt(f, f[v].type, !i);
     }
   }
@@ -122,7 +142,7 @@ void JumpThreading::copyFor(Func &f, BlockId b, uint32_t way) {
     if (def.opc == Opcode::Phi) {
       for (uint32_t i = 0; i != ways.size(); ++i)
         if (ways[i] == way)
-          operands.push(temp, f.operand(op, i));
+          operands.push(temp, readCopy(f, f.operand(op, i), f.preds(b)[i]));
       if (isConstant(f[operands[0]].opc) && std::ranges::count(operands, operands[0]) == operands.size()) {
         copies[op] = operands[0];
         continue;
@@ -176,6 +196,7 @@ bool JumpThreading::thread(Func &f, BlockId b) {
     uint32_t way = f[v].opc == Opcode::ConstInt ? takenSucc(f, t, v) : none;
     ways.push(temp, way != none && !is_header[f.succs(b)[way]] ? way : none);
   }
+  const uint32_t first_block = copy_blocks.size(), first_value = values.size();
   uint32_t num_copies = 0;
   for (uint32_t way = 0; way != f.numSuccs(b); ++way)
     if (contains(ways, way)) {
@@ -190,35 +211,33 @@ bool JumpThreading::thread(Func &f, BlockId b) {
       ++stats.threaded;
     }
   copy_blocks.push(temp, b);
-  for (OpId v : live_outs)
-    values.push(temp, v);
-  threaded.push(temp, {copy_blocks.size(), live_outs.size()});
-  is_threaded[b] = true;
+  for (uint32_t i = 0; i != live_outs.size(); ++i) {
+    values.push(temp, live_outs[i]);
+    live_out_index[live_outs[i]] = i;
+  }
+  threaded_index[b] = threaded.push(temp, {first_block, num_copies + 1, first_value, live_outs.size()});
+  is_dead[b] = std::ranges::all_of(f.preds(b), [&](BlockId p) { return uint32_t(p) < is_dead.size() && is_dead[p]; });
   return true;
 }
 
 void JumpThreading::repairUses(Func &f) {
   repair.init(f);
-  uint32_t first_block = 0, first_value = 0;
   Vec<BlockId> blocks;
   Vec<OpId> defs;
-  for (Threaded t : threaded) {
-    uint32_t num_blocks = t.blocks_end - first_block;
+  for (const auto [first_block, num_blocks, first_value, num_live_outs] : threaded) {
     auto is_reachable = [&](uint32_t i) { return dt.number[copy_blocks[first_block + i]] != DomTree::none; };
     blocks.clear();
     for (uint32_t i = 0; i != num_blocks; ++i)
       if (is_reachable(i))
         blocks.push(temp, copy_blocks[first_block + i]);
     repair.setBlocks(blocks);
-    for (uint32_t l = 0; l != t.num_live_outs && !blocks.empty(); ++l) {
+    for (uint32_t l = 0; l != num_live_outs && !blocks.empty(); ++l) {
       defs.clear();
       for (uint32_t i = 0; i != num_blocks; ++i)
         if (is_reachable(i))
-          defs.push(temp, values[first_value + i * t.num_live_outs + l]);
-      repair.repair(f, values[first_value + (num_blocks - 1) * t.num_live_outs + l], defs);
+          defs.push(temp, values[first_value + i * num_live_outs + l]);
+      repair.repair(f, values[first_value + (num_blocks - 1) * num_live_outs + l], defs);
     }
-    first_block = t.blocks_end;
-    first_value += num_blocks * t.num_live_outs;
   }
 }
 
@@ -227,12 +246,14 @@ bool JumpThreading::run(Func &f) {
   for (;;) {
     dt.require(f);
     is_header.assign(temp, f.numBlocks(), false);
-    is_threaded.assign(temp, f.numBlocks(), false);
+    threaded_index.assign(temp, f.numBlocks(), none);
+    is_dead.assign(temp, f.numBlocks(), false);
     for (uint32_t i = 0; i != dt.rpo.size(); ++i)
       for (BlockId s : f.succs(dt.rpo[i]))
         if (dt.number[s] <= i)
           is_header[s] = true;
     copies.assign(temp, f.numOps(), OpId::None);
+    live_out_index.assign(temp, f.numOps(), none);
     threaded.clear();
     copy_blocks.clear();
     values.clear();

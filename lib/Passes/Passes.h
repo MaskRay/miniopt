@@ -402,13 +402,17 @@ class JumpThreading : Pass {
   // LLVM's jump-threading-threshold.
   static constexpr uint32_t max_size = 6;
   struct Threaded {
-    uint32_t blocks_end, num_live_outs;
+    uint32_t first_block, num_blocks, first_value, num_live_outs;
   };
 
   SSARepair repair{dt, temp};
   Vec<bool, BlockId> is_header;
-  // Whether a block has copies since the dominator tree was computed.
-  Vec<bool, BlockId> is_threaded;
+  // Index in threaded if a block has copies since the dominator tree was computed, or none.
+  Vec<uint32_t, BlockId> threaded_index;
+  // Whether all predecessors of a block skip it since then.
+  Vec<bool, BlockId> is_dead;
+  // By op: its number among the live-outs of its block, if that is threaded.
+  Vec<uint32_t, OpId> live_out_index;
   // By predecessor of the current block: the successor, or none.
   Vec<uint32_t> ways;
   // By op of the current block: its value in the current copy.
@@ -423,6 +427,7 @@ class JumpThreading : Pass {
   OpId getCopy(const Func &f, BlockId b, OpId v) const { return f[v].block == b ? copies[v] : v; }
   bool mayBeKnown(const Func &f, BlockId b, OpId v) const;
   bool mayFold(const Func &f, BlockId b, OpId v, unsigned depth) const;
+  OpId readCopy(const Func &f, OpId v, BlockId p) const;
   OpId lookUp(Func &f, BlockId b, OpId v, BlockId p) const;
   OpId evaluate(Func &f, BlockId b, OpId v, uint32_t i, unsigned depth);
   bool collect(const Func &f, BlockId b);

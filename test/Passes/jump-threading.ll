@@ -1,4 +1,5 @@
 ; RUN: miniopt -verify -passes=jump-threading,simplifycfg -S %s -o - | FileCheck %s
+; RUN: miniopt -passes=jump-threading -S %s -o - | FileCheck %s --check-prefix=ROUND
 
 declare void @use(i32)
 declare i32 @get()
@@ -421,4 +422,86 @@ e:
   br label %exit
 exit:
   ret void
+}
+
+; A flag that is false until a comparison is true. The blocks %m1 to %m3 are threaded in one round: at the end of %t1, the
+; flag of %m0 is that of its copy for %t1.
+; ROUND-LABEL: @flag_chain(
+; ROUND:         phi i1 [ %{{.*}} ], [ false, %{{.*}} ]
+; CHECK-LABEL: @flag_chain(
+; CHECK-COUNT-4: icmp
+; CHECK-NOT:     icmp
+; CHECK-NOT:     select
+; CHECK:       }
+define i32 @flag_chain(i32 %0, i32 %1) {
+  %c0 = icmp eq i32 %0, 10
+  br i1 %c0, label %s0, label %m0
+s0:
+  br label %m0
+m0:
+  %f0 = phi i1 [ false, %2 ], [ true, %s0 ]
+  %v0 = phi i32 [ undef, %2 ], [ 1, %s0 ]
+  br i1 %f0, label %m1, label %t1
+t1:
+  %c1 = icmp eq i32 %1, 11
+  br i1 %c1, label %s1, label %m1
+s1:
+  br label %m1
+m1:
+  %f1 = phi i1 [ %f0, %m0 ], [ %f0, %t1 ], [ true, %s1 ]
+  %v1 = phi i32 [ %v0, %m0 ], [ %v0, %t1 ], [ 2, %s1 ]
+  br i1 %f1, label %m2, label %t2
+t2:
+  %c2 = icmp eq i32 %0, 12
+  br i1 %c2, label %s2, label %m2
+s2:
+  br label %m2
+m2:
+  %f2 = phi i1 [ %f1, %m1 ], [ %f1, %t2 ], [ true, %s2 ]
+  %v2 = phi i32 [ %v1, %m1 ], [ %v1, %t2 ], [ 3, %s2 ]
+  br i1 %f2, label %m3, label %t3
+t3:
+  %c3 = icmp eq i32 %1, 13
+  br i1 %c3, label %s3, label %m3
+s3:
+  br label %m3
+m3:
+  %f3 = phi i1 [ %f2, %m2 ], [ %f2, %t3 ], [ true, %s3 ]
+  %v3 = phi i32 [ %v2, %m2 ], [ %v2, %t3 ], [ 4, %s3 ]
+  br i1 %f3, label %yes, label %no
+yes:
+  ret i32 %v3
+no:
+  ret i32 9
+}
+
+; %f may have either value in %t2, as %t1 also leads there.
+; CHECK-LABEL: @flag_of_two_ways(
+; CHECK:         [[F:%.*]] = phi i1 [ true, %2 ], [ false, %{{.*}} ]
+; CHECK:         call void @use(i32 2)
+; CHECK-NEXT:    br i1 [[F]],
+define i32 @flag_of_two_ways(i1 %0, i1 %1) {
+  br i1 %0, label %s0, label %m0
+s0:
+  br label %m0
+m0:
+  %f = phi i1 [ false, %2 ], [ true, %s0 ]
+  br i1 %f, label %m1, label %t1
+t1:
+  call void @use(i32 1)
+  br i1 %1, label %m1, label %no
+m1:
+  %x = call i32 @get()
+  %c = icmp eq i32 %x, 5
+  br i1 %c, label %m2, label %t2
+t2:
+  call void @use(i32 2)
+  br label %m2
+m2:
+  %g = phi i1 [ true, %m1 ], [ %f, %t2 ]
+  br i1 %g, label %yes, label %no
+yes:
+  ret i32 1
+no:
+  ret i32 0
 }
