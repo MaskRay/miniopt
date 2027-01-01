@@ -251,7 +251,7 @@ void SROA::makePartitions(Func &f, std::span<const Slice> s) {
 // Whether each access covers `p` with one type or is one element of it, or can
 // be made so.
 bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
-  bool stores_vector = false;
+  bool stores_smaller_elements = false;
   p.has_elements = false;
   p.written = 0;
   for (const Slice &x : s) {
@@ -271,7 +271,7 @@ bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
       if (x.begin == p.begin && x.end == p.end) {
         if (!mem2reg.canConvert(accessed, p.type))
           return false;
-        stores_vector |= def.opc == Opcode::Store && m.types[accessed].kind == TypeKind::Vector;
+        stores_smaller_elements |= def.opc == Opcode::Store && mem2reg.hasSmallerElements(accessed, p.type);
       } else if (t.kind == TypeKind::Int && t.bits == 8 * (p.end - p.begin)) {
         const TypeInfo &part = m.types[accessed];
         if (part.kind != TypeKind::Int || part.bits != 8 * (x.end - x.begin))
@@ -295,7 +295,7 @@ bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
     }
   }
   // An integer is poison as a whole, a vector by element.
-  return !(stores_vector && p.has_elements && m.types[p.type].kind == TypeKind::Int);
+  return !(stores_smaller_elements && p.has_elements);
 }
 
 OpId SROA::offsetPointer(Func &f, OpId before, OpId ptr, uint64_t offset) {

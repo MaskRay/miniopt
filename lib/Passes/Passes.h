@@ -37,9 +37,9 @@ public:
 class Mem2Reg {
   struct Var {
     OpId alloca;
-    // Type of the first access; other accesses are cast.
+    // Type of the first access, or of a store with smaller elements; other accesses are cast.
     TypeId type;
-    bool promotable, has_type;
+    bool promotable, has_type, has_pointer;
     // Heads of the lists of blocks with a store, and with a load before any
     // store.
     uint32_t defs, exposed_uses;
@@ -103,6 +103,8 @@ public:
   Mem2Reg(ModuleInfo &m, Temp &temp) : m(m), temp(temp) {}
   // Whether one cast turns `from` into `to` and keeps all bits.
   bool canConvert(TypeId from, TypeId to) const;
+  // Returns whether poison in a value of type `a` may be more precise than in `b`, a type of the same size.
+  bool hasSmallerElements(TypeId a, TypeId b) const;
   // `f` has no unreachable blocks. Keeps the control flow.
   bool run(Func &f, DomTree &dt);
 };

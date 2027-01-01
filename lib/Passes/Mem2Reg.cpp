@@ -13,7 +13,20 @@ bool Mem2Reg::canConvert(TypeId from, TypeId to) const {
   // Padding bits have no value; two pointer types are two address spaces.
   if (a.bits != b.bits || a.bits != 8 * a.size || a.bits != 8 * b.size)
     return false;
-  return (a.kind == TypeKind::Int) != (b.kind == TypeKind::Int) && a.kind < TypeKind::Other && b.kind < TypeKind::Other;
+  if (a.kind >= TypeKind::Struct || b.kind >= TypeKind::Struct)
+    return false;
+  if (a.kind == TypeKind::Ptr || b.kind == TypeKind::Ptr)
+    return a.kind == TypeKind::Int || b.kind == TypeKind::Int;
+  // A bitcast cannot change a vector of pointers.
+  auto has_pointers = [&](const TypeInfo &t) {
+    return t.kind == TypeKind::Vector && m.types[t.element].kind == TypeKind::Ptr;
+  };
+  return !has_pointers(a) && !has_pointers(b);
+}
+
+bool Mem2Reg::hasSmallerElements(TypeId a, TypeId b) const {
+  auto bits = [&](const TypeInfo &t) { return t.kind == TypeKind::Vector ? m.types[t.element].bits : t.bits; };
+  return bits(m.types[a]) < bits(m.types[b]);
 }
 
 void Mem2Reg::access(uint32_t v, TypeId type, bool is_store, uint32_t n) {
@@ -25,7 +38,12 @@ void Mem2Reg::access(uint32_t v, TypeId type, bool is_store, uint32_t n) {
     x.type = type;
   } else if (!canConvert(type, x.type) || !canConvert(x.type, type)) {
     x.promotable = false;
+  } else if (is_store && hasSmallerElements(type, x.type)) {
+    // A poison element of a <16 x i8> would make four bytes of a <4 x i32> poison. Nothing casts a vector to a pointer.
+    x.type = type;
+    x.promotable &= !x.has_pointer;
   }
+  x.has_pointer |= m.types[type].kind == TypeKind::Ptr;
   if (is_store) {
     if (x.last_def != n)
       x.defs = links.push(temp, {n, x.defs});
@@ -73,7 +91,7 @@ bool Mem2Reg::collect(Func &f, const DomTree &dt) {
     --num_left;
     if (f[op].numOperands())
       continue;
-    uint32_t v = vars.push(temp, {op, {}, true, false, none, none, none, none, 0, 0});
+    uint32_t v = vars.push(temp, {op, {}, true, false, false, none, none, none, none, 0, 0});
     if (markAccesses(f, v)) {
       any = true;
       continue;

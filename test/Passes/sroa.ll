@@ -459,6 +459,97 @@ define <2 x i32> @part_of_vector(<4 x i16> %0, i32 %1) {
   ret <2 x i32> %v
 }
 
+; A bitcast converts between vectors, and between a vector and a double.
+; CHECK-LABEL: @vectors
+; CHECK-NEXT:  [[V:%.*]] = bitcast <16 x i8> %0 to <4 x i32>
+; CHECK-NEXT:  ret <4 x i32> [[V]]
+define <4 x i32> @vectors(<16 x i8> %0) {
+  %a = alloca [16 x i8], align 16
+  store <16 x i8> %0, ptr %a, align 16
+  %v = load <4 x i32>, ptr %a, align 16
+  ret <4 x i32> %v
+}
+
+; CHECK-LABEL: @vector_as_double
+; CHECK-NEXT:  [[V:%.*]] = bitcast <2 x float> %0 to double
+; CHECK-NEXT:  ret double [[V]]
+define double @vector_as_double(<2 x float> %0) {
+  %a = alloca [8 x i8], align 8
+  store <2 x float> %0, ptr %a, align 8
+  %v = load double, ptr %a, align 8
+  ret double %v
+}
+
+; As a <4 x i32>, %1 would have four poison elements if one is.
+; CHECK-LABEL: @smallest_elements
+; CHECK-NEXT:  ret <16 x i8> %1
+define <16 x i8> @smallest_elements(<4 x i32> %0, <16 x i8> %1) {
+  %a = alloca [16 x i8], align 16
+  store <4 x i32> %0, ptr %a, align 16
+  store <16 x i8> %1, ptr %a, align 16
+  %v = load <16 x i8>, ptr %a, align 16
+  ret <16 x i8> %v
+}
+
+; CHECK-LABEL: @smaller_than_double
+; CHECK-NEXT:  ret <2 x float> %1
+define <2 x float> @smaller_than_double(double %0, <2 x float> %1) {
+  %a = alloca [8 x i8], align 8
+  store double %0, ptr %a, align 8
+  store <2 x float> %1, ptr %a, align 8
+  %v = load <2 x float>, ptr %a, align 8
+  ret <2 x float> %v
+}
+
+; CHECK-LABEL: @smaller_than_integer
+; CHECK-NEXT:  ret <4 x i16> %1
+define <4 x i16> @smaller_than_integer(i64 %0, <4 x i16> %1) {
+  %a = alloca i64, align 8
+  store i64 %0, ptr %a, align 8
+  store <4 x i16> %1, ptr %a, align 8
+  %v = load <4 x i16>, ptr %a, align 8
+  ret <4 x i16> %v
+}
+
+; Only an i64 could hold the pointer and the vector.
+; CHECK-LABEL: @vector_and_pointer
+; CHECK:       = alloca
+; CHECK:       load <4 x i16>, ptr
+define <4 x i16> @vector_and_pointer(i64 %0, ptr %1, <4 x i16> %2) {
+  %a = alloca i64, align 8
+  store i64 %0, ptr %a, align 8
+  store ptr %1, ptr %a, align 8
+  store <4 x i16> %2, ptr %a, align 8
+  %v = load <4 x i16>, ptr %a, align 8
+  ret <4 x i16> %v
+}
+
+; CHECK-LABEL: @part_of_smaller_elements
+; CHECK:       = alloca
+define <4 x i32> @part_of_smaller_elements(<16 x i8> %0, i32 %1) {
+  %a = alloca [16 x i8], align 16
+  store <16 x i8> %0, ptr %a, align 16
+  %p = getelementptr i8, ptr %a, i64 4
+  store i32 %1, ptr %p, align 4
+  %v = load <4 x i32>, ptr %a, align 16
+  ret <4 x i32> %v
+}
+
+; No bitcast converts pointers.
+; CHECK-LABEL: @vector_of_pointers
+; CHECK:       load i64, ptr
+; CHECK:       load <2 x i64>, ptr
+define i64 @vector_of_pointers(<1 x ptr> %0, <2 x ptr> %1, ptr %2) {
+  %a = alloca [8 x i8], align 8
+  %b = alloca [16 x i8], align 16
+  store <1 x ptr> %0, ptr %a, align 8
+  store <2 x ptr> %1, ptr %b, align 16
+  %v = load i64, ptr %a, align 8
+  %w = load <2 x i64>, ptr %b, align 16
+  store <2 x i64> %w, ptr %2, align 16
+  ret i64 %v
+}
+
 ; Whoever reads the copy reads the constant.
 ; CHECK-LABEL: @copied_constant
 ; CHECK-NEXT:    [[P:%.*]] = getelementptr i8, ptr @table, i64 %0
