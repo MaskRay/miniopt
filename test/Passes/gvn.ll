@@ -1251,3 +1251,51 @@ known:
 exit:
   ret void
 }
+
+; A branch decides other comparisons of its operands, but not of the other sign.
+; CHECK-LABEL: @implied_comparisons(
+; CHECK:         br i1
+; CHECK:         call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    [[U:%.*]] = icmp ult i32 %0, %1
+; CHECK-NEXT:    call void @use1(i1 [[U]])
+; CHECK:         call void @use1(i1 true)
+; CHECK-NEXT:    [[E:%.*]] = icmp eq i32 %0, %1
+; CHECK-NEXT:    call void @use1(i1 [[E]])
+; CHECK:         br i1
+; CHECK:         call void @use1(i1 false)
+; CHECK:         call void @use1(i1 true)
+; CHECK-NEXT:    [[F:%.*]] = fcmp olt float %2, %3
+; CHECK-NEXT:    call void @use1(i1 [[F]])
+; CHECK-NEXT:    ret void
+define void @implied_comparisons(i32 %0, i32 %1, float %2, float %3) {
+  %c = icmp slt i32 %0, %1
+  br i1 %c, label %a, label %b
+a:
+  %a1 = icmp sle i32 %1, %0
+  call void @use1(i1 %a1)
+  %a2 = icmp ne i32 %0, %1
+  call void @use1(i1 %a2)
+  %a3 = icmp ult i32 %0, %1
+  call void @use1(i1 %a3)
+  br label %e
+b:
+  %b1 = icmp sle i32 %1, %0
+  call void @use1(i1 %b1)
+  %b2 = icmp eq i32 %0, %1
+  call void @use1(i1 %b2)
+  br label %e
+e:
+  %d = fcmp oge float %2, %3
+  br i1 %d, label %g, label %h
+g:
+  %g1 = fcmp uno float %3, %2
+  call void @use1(i1 %g1)
+  ret void
+h:
+  %h1 = fcmp ult float %2, %3
+  call void @use1(i1 %h1)
+  %h2 = fcmp olt float %2, %3
+  call void @use1(i1 %h2)
+  ret void
+}

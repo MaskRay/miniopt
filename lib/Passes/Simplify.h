@@ -7,6 +7,9 @@
 
 namespace miniopt {
 bool evaluate(Pred p, uint64_t a, uint64_t b, unsigned bits);
+// Returns whether comparison `b` is true (1) or false (0) if comparison `a` of the same operands is `is_true`, or -1
+// if that is not known. `a` and `b` may be any ops.
+int isImplied(const Func &f, OpId b, OpId a, bool is_true);
 
 inline bool isCommutative(Opcode opc) {
   return opc == Opcode::Add || opc == Opcode::Mul || opc == Opcode::And || opc == Opcode::Or || opc == Opcode::Xor ||

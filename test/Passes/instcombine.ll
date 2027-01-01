@@ -1420,4 +1420,39 @@ declare i1 @llvm.is.constant.i32(i32)
 declare i1 @llvm.is.constant.f64(double)
 declare i1 @llvm.is.constant.p0(ptr)
 
+; The second comparison follows from the first, or excludes it. NaN is neither.
+; CHECK-LABEL: @two_comparisons(
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    [[L:%.*]] = icmp ult i32 %0, %1
+; CHECK-NEXT:    call void @use1(i1 [[L]])
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    [[H:%.*]] = fcmp olt float %2, %3
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    [[G:%.*]] = fcmp oge float %2, %3
+; CHECK-NEXT:    [[O:%.*]] = select i1 [[G]], i1 true, i1 [[H]]
+; CHECK-NEXT:    call void @use1(i1 [[O]])
+; CHECK-NEXT:    ret void
+define void @two_comparisons(i32 %0, i32 %1, float %2, float %3) {
+  %a = icmp slt i32 %0, %1
+  %b = icmp slt i32 %1, %0
+  %c = select i1 %a, i1 %b, i1 false
+  call void @use1(i1 %c)
+  %d = icmp ult i32 %0, %1
+  %e = icmp uge i32 %1, %0
+  %f = and i1 %e, %d
+  call void @use1(i1 %f)
+  %g = icmp ne i32 %0, %1
+  %h = icmp uge i32 %1, %0
+  %i = select i1 %g, i1 true, i1 %h
+  call void @use1(i1 %i)
+  %j = fcmp olt float %2, %3
+  %k = fcmp uno float %3, %2
+  %l = select i1 %j, i1 %k, i1 false
+  call void @use1(i1 %l)
+  %m = fcmp oge float %2, %3
+  %n = select i1 %m, i1 true, i1 %j
+  call void @use1(i1 %n)
+  ret void
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}
