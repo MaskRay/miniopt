@@ -1,6 +1,6 @@
-; A store that replaces several gets a location in the innermost call that all were inlined with, and line 0 if their
-; lines differ.
-; RUN: miniopt -verify -passes=inline,simplifycfg %s -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s
+; Code that replaces code in several places gets a location in the innermost call that all were inlined with, and line 0
+; if their lines differ.
+; RUN: miniopt -verify -passes=inline,simplifycfg,instcombine %s -o %t.1 && opt -passes=verify -S %t.1 | FileCheck %s
 
 ; Both stores are in one function.
 ; CHECK-LABEL: define void @lines(
@@ -95,6 +95,45 @@ e:
   ret void, !dbg !25
 }
 
+; What a select replaces always runs: the or gets the location of the branch, and the store a merged one. None may be in
+; @set_flag, which is not called if %1 is false.
+; CHECK-LABEL: define void @always(
+; CHECK:         or i32 %2, 1, !dbg ![[BRANCH:[0-9]+]]
+; CHECK-NEXT:    select {{.*}}, !dbg ![[BRANCH]]
+; CHECK-NEXT:    store i32 {{.*}}, ptr %0, align 4, !dbg ![[ALWAYS:[0-9]+]]
+define void @always(ptr %0, i1 %1, i32 %2) !dbg !29 {
+  store i32 0, ptr %0, align 4, !dbg !30
+  br i1 %1, label %t, label %e, !dbg !31
+t:
+  call void @set_flag(ptr %0, i32 %2), !dbg !32
+  br label %e, !dbg !32
+e:
+  ret void, !dbg !33
+}
+define internal void @set_flag(ptr %0, i32 %1) !dbg !34 {
+  %b = or i32 %1, 1, !dbg !35
+  store i32 %b, ptr %0, align 4, !dbg !35
+  ret void, !dbg !35
+}
+
+; The add below the phi stands for both.
+; CHECK-LABEL: define i32 @below_phi(
+; CHECK:         add i32 {{.*}}, 7, !dbg ![[BELOW:[0-9]+]]
+define i32 @below_phi(i1 %0, i32 %1, i32 %2) !dbg !36 {
+  br i1 %0, label %t, label %f, !dbg !37
+t:
+  call void @use(), !dbg !37
+  %a = add i32 %1, 7, !dbg !38
+  br label %e, !dbg !37
+f:
+  call void @use(), !dbg !37
+  %b = add i32 %2, 7, !dbg !39
+  br label %e, !dbg !37
+e:
+  %r = phi i32 [ %a, %t ], [ %b, %f ], !dbg !37
+  ret i32 %r, !dbg !37
+}
+
 define internal void @set(ptr %0, i32 %1) !dbg !8 {
   store i32 %1, ptr %0, align 4, !dbg !17
   ret void, !dbg !17
@@ -113,6 +152,11 @@ declare void @use()
 ; CHECK-DAG: ![[S]] = distinct !DISubprogram(name: "same_line"
 ; CHECK-DAG: ![[INLINED]] = !DILocation(line: 0, scope: ![[SET:[0-9]+]], inlinedAt: !{{[0-9]+}})
 ; CHECK-DAG: ![[SET]] = distinct !DISubprogram(name: "set"
+; CHECK-DAG: ![[BRANCH]] = !DILocation(line: 31, scope: ![[A:[0-9]+]])
+; CHECK-DAG: ![[ALWAYS]] = !DILocation(line: 0, scope: ![[A]])
+; CHECK-DAG: ![[A]] = distinct !DISubprogram(name: "always"
+; CHECK-DAG: ![[BELOW]] = !DILocation(line: 0, scope: ![[P:[0-9]+]])
+; CHECK-DAG: ![[P]] = distinct !DISubprogram(name: "below_phi"
 !llvm.dbg.cu = !{!0}
 !llvm.module.flags = !{!2}
 !0 = distinct !DICompileUnit(language: DW_LANG_C11, file: !1, emissionKind: FullDebug)
@@ -141,3 +185,14 @@ declare void @use()
 !26 = !DILocation(line: 17, scope: !8, inlinedAt: !28)
 !27 = !DILocation(line: 18, scope: !8, inlinedAt: !28)
 !28 = distinct !DILocation(line: 28, scope: !24)
+!29 = distinct !DISubprogram(name: "always", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!30 = !DILocation(line: 30, scope: !29)
+!31 = !DILocation(line: 31, scope: !29)
+!32 = !DILocation(line: 32, scope: !29)
+!33 = !DILocation(line: 33, scope: !29)
+!34 = distinct !DISubprogram(name: "set_flag", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!35 = !DILocation(line: 35, scope: !34)
+!36 = distinct !DISubprogram(name: "below_phi", file: !1, line: 1, type: !3, unit: !0, spFlags: DISPFlagDefinition)
+!37 = !DILocation(line: 37, scope: !36)
+!38 = !DILocation(line: 38, scope: !36)
+!39 = !DILocation(line: 39, scope: !36)

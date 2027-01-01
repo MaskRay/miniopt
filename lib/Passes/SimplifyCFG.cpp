@@ -340,8 +340,13 @@ bool SimplifyCFG::foldToSelect(Func &f, BlockId b) {
       f.forgetRecords(way[i], s);
   bool is_store_true = store != OpId::None && f[store].block == way[0];
   for (uint32_t i = 0; i != 2; ++i)
-    while (runs[i] && f.first(way[i]) != f.last(way[i]))
-      f.moveBefore(t, f.first(way[i]));
+    while (runs[i] && f.first(way[i]) != f.last(way[i])) {
+      const OpId op = f.first(way[i]);
+      // A debugger must not show a line of the way that is not taken.
+      f.attachments[op].loc =
+          op == store ? f.mergeLocs(f.attachments[t].loc, f.attachments[op].loc) : f.attachments[t].loc;
+      f.moveBefore(t, op);
+    }
   OpId cond = f.operand(t, 0);
   auto select = [&](OpId before, unsigned flags, OpId x, OpId y) {
     if (x == y)
