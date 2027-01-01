@@ -1027,22 +1027,27 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
   }
   i.speculatable = has_fn(AttrSpeculatable) && !effects && !implies_ub;
 
+  static constexpr std::pair<std::string_view, Intrinsic> intrinsics[] = {
+      {"llvm.lifetime.start", Intrinsic::LifetimeStart},
+      {"llvm.lifetime.end", Intrinsic::LifetimeEnd},
+      {"llvm.fmuladd", Intrinsic::FMulAdd},
+      {"llvm.fabs", Intrinsic::FAbs},
+      {"llvm.expect", Intrinsic::Expect},
+      {"llvm.expect.with.probability", Intrinsic::ExpectWithProbability},
+      {"llvm.is.constant", Intrinsic::IsConstant},
+      {"llvm.abs", Intrinsic::Abs},
+      {"llvm.ctlz", Intrinsic::Ctlz},
+      {"llvm.cttz", Intrinsic::Cttz},
+      {"llvm.ctpop", Intrinsic::Ctpop},
+      {"llvm.bswap", Intrinsic::Bswap},
+      {"llvm.fshl", Intrinsic::Fshl},
+      {"llvm.fshr", Intrinsic::Fshr}};
   static constexpr std::pair<std::string_view, Intrinsic> mem_intrinsics[] = {
       {"llvm.memcpy", Intrinsic::Memcpy}, {"llvm.memmove", Intrinsic::Memmove}, {"llvm.memset", Intrinsic::Memset}};
-  if (is_named("llvm.lifetime.start"))
-    i.kind = Intrinsic::LifetimeStart;
-  else if (is_named("llvm.lifetime.end"))
-    i.kind = Intrinsic::LifetimeEnd;
-  else if (is_named("llvm.fmuladd"))
-    i.kind = Intrinsic::FMulAdd;
-  else if (is_named("llvm.fabs"))
-    i.kind = Intrinsic::FAbs;
-  else if (is_named("llvm.expect.with.probability"))
-    i.kind = Intrinsic::ExpectWithProbability;
-  else if (is_named("llvm.expect"))
-    i.kind = Intrinsic::Expect;
-  else if (is_named("llvm.is.constant"))
-    i.kind = Intrinsic::IsConstant;
+  // A longer name that starts with another one comes behind it.
+  for (auto [prefix, kind] : intrinsics)
+    if (is_named(prefix))
+      i.kind = kind;
   for (auto [prefix, kind] : mem_intrinsics)
     if (is_named(prefix)) {
       // Those with a constant size or with atomic elements have names of their own.

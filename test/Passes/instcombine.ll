@@ -1490,4 +1490,47 @@ define void @absolute(double %0) {
 }
 declare double @llvm.fabs.f64(double)
 
+; CHECK-LABEL: @constant_bits(
+; CHECK-NEXT:    call void @use(i32 5)
+; CHECK-NEXT:    call void @use(i32 26)
+; CHECK-NEXT:    call void @use(i32 32)
+; CHECK-NEXT:    call void @use(i32 3)
+; CHECK-NEXT:    call void @use(i32 32)
+; CHECK-NEXT:    call void @use(i32 2)
+; CHECK-NEXT:    call void @use(i32 1144201745)
+; CHECK-NEXT:    call void @use(i32 610839776)
+; CHECK-NEXT:    call void @use(i32 1073741826)
+; CHECK-NEXT:    call void @use(i32 7)
+; CHECK-NEXT:    ret void
+define void @constant_bits() {
+  %a = call i32 @llvm.abs.i32(i32 -5, i1 true)
+  call void @use(i32 %a)
+  %b = call i32 @llvm.ctlz.i32(i32 40, i1 true)
+  call void @use(i32 %b)
+  %c = call i32 @llvm.ctlz.i32(i32 0, i1 false)
+  call void @use(i32 %c)
+  %d = call i32 @llvm.cttz.i32(i32 40, i1 false)
+  call void @use(i32 %d)
+  %d0 = call i32 @llvm.cttz.i32(i32 0, i1 false)
+  call void @use(i32 %d0)
+  %e = call i32 @llvm.ctpop.i32(i32 40)
+  call void @use(i32 %e)
+  %f = call i32 @llvm.bswap.i32(i32 287454020)
+  call void @use(i32 %f)
+  %g = call i32 @llvm.fshl.i32(i32 19088743, i32 19088743, i32 37)
+  call void @use(i32 %g)
+  %h = call i32 @llvm.fshr.i32(i32 5, i32 9, i32 2)
+  call void @use(i32 %h)
+  %i = call i32 @llvm.fshr.i32(i32 5, i32 7, i32 32)
+  call void @use(i32 %i)
+  ret void
+}
+declare i32 @llvm.abs.i32(i32, i1)
+declare i32 @llvm.ctlz.i32(i32, i1)
+declare i32 @llvm.cttz.i32(i32, i1)
+declare i32 @llvm.ctpop.i32(i32)
+declare i32 @llvm.bswap.i32(i32)
+declare i32 @llvm.fshl.i32(i32, i32, i32)
+declare i32 @llvm.fshr.i32(i32, i32, i32)
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

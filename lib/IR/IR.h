@@ -168,6 +168,13 @@ enum class Intrinsic : uint8_t {
   Expect,
   ExpectWithProbability,
   IsConstant,
+  Abs,
+  Ctlz,
+  Cttz,
+  Ctpop,
+  Bswap,
+  Fshl,
+  Fshr,
   // Functions of the C library; pow is the one with double.
   Pow,
   Strlen,

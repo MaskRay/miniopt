@@ -95,6 +95,7 @@ struct Simplifier {
   OpId simplifyExtractValue(OpId op);
   OpId simplifyPhi(OpId op);
   OpId simplifyLoad(OpId op);
+  OpId simplifyBits(OpId op);
   OpId simplifyCall(OpId op);
   std::span<const uint8_t> getData(OpId ptr) const { return constantData(f, m, ptr); }
 
@@ -566,6 +567,39 @@ OpId Simplifier::simplifyLoad(OpId op) {
   return f.getConst(t.kind == TypeKind::Int ? Opcode::ConstInt : Opcode::ConstFP, f[op].type, v);
 }
 
+// An intrinsic on the bits of constant integers.
+OpId Simplifier::simplifyBits(OpId op) {
+  const TypeId t = f[op].type;
+  const OperandRange operands = f.operands(op);
+  const unsigned bits = m.types[t].bits;
+  if (!isInteger(op) || !isInt(operands[0]))
+    return OpId::None;
+  const uint64_t c = f.constBits(operands[0]);
+  const Intrinsic kind = m.calls[f[op].extra].kind;
+  switch (kind) {
+  case Intrinsic::Abs:
+    return getInt(t, signExtend(c, bits) < 0 ? -c : c);
+  case Intrinsic::Ctlz:
+    return getInt(t, bits - std::bit_width(c));
+  case Intrinsic::Cttz:
+    return getInt(t, c ? std::countr_zero(c) : bits);
+  case Intrinsic::Ctpop:
+    return getInt(t, std::popcount(c));
+  case Intrinsic::Bswap:
+    return getInt(t, __builtin_bswap64(c) >> (64 - bits));
+  default: {
+    // fshl: the high bits of a:b << n. fshr: the low bits of a:b >> n.
+    if (!isInt(operands[1]) || !isInt(operands[2]))
+      return OpId::None;
+    unsigned n = f.constBits(operands[2]) % bits;
+    if (kind == Intrinsic::Fshr)
+      n = bits - n;
+    const unsigned __int128 both = (unsigned __int128)c << bits | f.constBits(operands[1]);
+    return getInt(t, uint64_t(both >> (bits - n)));
+  }
+  }
+}
+
 // Functions of the C library that read constant data, and llvm.is.constant, which llc takes for false if the argument
 // never becomes a constant.
 OpId Simplifier::simplifyCall(OpId op) {
@@ -574,6 +608,8 @@ OpId Simplifier::simplifyCall(OpId op) {
     const Opcode opc = f[f.operand(op, 0)].opc;
     return isConstant(opc) && opc <= Opcode::ConstNull ? getInt(f[op].type, 1) : OpId::None;
   }
+  if (kind >= Intrinsic::Abs && kind <= Intrinsic::Fshr)
+    return simplifyBits(op);
   if (kind == Intrinsic::Strlen) {
     const std::optional<uint64_t> length = stringLength(f, m, f.operand(op, 0));
     return length ? getInt(f[op].type, *length) : OpId::None;
