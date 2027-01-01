@@ -1455,4 +1455,13 @@ define void @two_comparisons(i32 %0, i32 %1, float %2, float %3) {
   ret void
 }
 
+; CHECK-LABEL: @below_maximum(
+; CHECK-NEXT:    [[C:%.*]] = icmp ne i32 %0, 0
+; CHECK-NEXT:    ret i1 [[C]]
+define i1 @below_maximum(i32 %0) {
+  %x = add i32 %0, -1
+  %c = icmp ult i32 %x, -1
+  ret i1 %c
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

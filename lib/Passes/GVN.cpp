@@ -366,6 +366,13 @@ bool GVN::propagateEquality(Func &f, Edge e, OpId cond, bool is_true, unsigned d
   // The facts are about comparisons with constants.
   if ((def.opc == Opcode::ICmp || def.opc == Opcode::FCmp) && !isConstant(f[f.operand(cond, 0)].opc) &&
       !isConstant(f[f.operand(cond, 1)].opc)) {
+    // x < y => y != 0
+    if (const Pred p = is_true ? getPred(def) : invertPred(getPred(def));
+        def.opc == Opcode::ICmp && (p == Pred::ULT || p == Pred::UGT) && f.numPreds(e.to) == 1) {
+      const OpId v = f.operand(cond, p == Pred::ULT);
+      facts.push(temp, {{Pred::NE, 0, m.types[f[v].type].bits}, dt.number[e.to], facts_of[v]});
+      facts_of[v] = facts.size() - 1;
+    }
     unsigned limit = 16;
     for (UseRef u : f.uses(f.operand(cond, 0))) {
       if (!limit--)

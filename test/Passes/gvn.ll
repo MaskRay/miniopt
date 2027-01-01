@@ -1299,3 +1299,25 @@ h:
   call void @use1(i1 %h2)
   ret void
 }
+
+; A value above another unsigned one is not 0.
+; CHECK-LABEL: @above_is_not_zero(
+; CHECK:         call void @use1(i1 false)
+; CHECK-NEXT:    [[X:%.*]] = icmp eq i32 %0, 0
+; CHECK-NEXT:    call void @use1(i1 [[X]])
+; CHECK:         [[Y:%.*]] = icmp eq i32 %1, 0
+; CHECK-NEXT:    call void @use1(i1 [[Y]])
+define void @above_is_not_zero(i32 %0, i32 %1) {
+  %c = icmp ult i32 %0, %1
+  br i1 %c, label %a, label %b
+a:
+  %y = icmp eq i32 %1, 0
+  call void @use1(i1 %y)
+  %x = icmp eq i32 %0, 0
+  call void @use1(i1 %x)
+  ret void
+b:
+  %z = icmp eq i32 %1, 0
+  call void @use1(i1 %z)
+  ret void
+}

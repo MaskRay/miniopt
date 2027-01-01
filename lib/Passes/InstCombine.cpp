@@ -430,6 +430,8 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
     return compare(StrictPredicate, Pred::NE, x, 0);
   if (p == Pred::ULT && c == 1)
     return compare(StrictPredicate, Pred::EQ, x, 0);
+  if (p == Pred::ULT && c == lowBits(bits))
+    return compare(StrictPredicate, Pred::NE, x, c);
   if (bits == 1 && isEquality(p)) {
     if ((p == Pred::NE) == !c)
       return replace(f, op, CompareBool, x);
