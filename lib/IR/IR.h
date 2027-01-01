@@ -258,7 +258,7 @@ struct InlinedLoc {
   uint32_t loc;
   // Index in Func::inlined_calls, or ~0 for the function itself.
   uint32_t call;
-  // Set by Func::mergeLocs() for code that replaces code at `loc` and at this location; ~0 stands for more than one.
+  // Set by Func::mergeLoc() for code that replaces code at `loc` and at this location; ~0 stands for more than one.
   // The writer emits line 0 unless both have the same line. 0: not merged.
   uint32_t other_loc = 0;
 };
@@ -568,6 +568,8 @@ public:
   // Returns the location of code that replaces code at `a` and at `b`: in the innermost call that both were inlined
   // with, or in the function itself. Returns 0 if `a` or `b` is 0.
   uint32_t mergeLocs(uint32_t a, uint32_t b);
+  // Returns the same location without adding it to inlined_locs. Neither `a` nor `b` may be 0.
+  InlinedLoc mergeLoc(InlinedLoc a, uint32_t b) const;
   uint32_t num_args = 0;
   // The type of an op without a result.
   TypeId void_type{};

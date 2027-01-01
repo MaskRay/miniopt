@@ -100,15 +100,20 @@ OpId Func::insert(OpId before, Opcode opc, TypeId type, unsigned flags, std::ini
 uint32_t Func::mergeLocs(uint32_t a, uint32_t b) {
   if (a == b || !a || !b)
     return a && b ? a : 0;
-  for (InlinedLoc x = getInlinedLoc(a);; x = getInlinedLoc(inlined_calls[x.call])) {
+  const InlinedLoc merged = mergeLoc(getInlinedLoc(a), b);
+  return merged.other_loc || merged.call != ~0u ? addInlinedLoc(merged) : merged.loc;
+}
+
+InlinedLoc Func::mergeLoc(InlinedLoc a, uint32_t b) const {
+  for (;; a = getInlinedLoc(inlined_calls[a.call])) {
     InlinedLoc y = getInlinedLoc(b);
-    while (y.call != x.call && y.call != ~0u)
+    while (y.call != a.call && y.call != ~0u)
       y = getInlinedLoc(inlined_calls[y.call]);
-    if (y.call != x.call)
+    if (y.call != a.call)
       continue;
-    if (x.loc != y.loc || y.other_loc)
-      x.other_loc = x.other_loc || y.other_loc ? ~0u : y.loc;
-    return x.other_loc || x.call != ~0u ? addInlinedLoc(x) : x.loc;
+    if (a.loc != y.loc || y.other_loc)
+      a.other_loc = a.other_loc || y.other_loc ? ~0u : y.loc;
+    return a;
   }
 }
 
