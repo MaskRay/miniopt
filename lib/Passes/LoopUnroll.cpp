@@ -59,7 +59,7 @@ bool LoopUnroll::collect(const Func &f, uint32_t loop) {
       is_invariant[op] = isArithmetic(f[op].opc) && std::ranges::all_of(f.operands(op), [&](OpId v) {
                            return !li.contains(loop, f, v) || is_invariant[v];
                          });
-      if ((f[op].opc == Opcode::Call && m.calls[f[op].extra].no_duplicate) || ++size > max_copied)
+      if ((isCall(f[op].opc) && m.calls[f[op].extra].no_duplicate) || ++size > max_copied)
         return false;
     }
   }

@@ -214,6 +214,27 @@ e:
   ret void
 }
 
+; The invoke may not be copied.
+; CHECK-LABEL: @invoke_once
+; CHECK:       invoke void @once()
+; CHECK-NOT:   invoke
+; CHECK:       ret void
+define void @invoke_once() personality ptr @__gxx_personality_v0 {
+  br label %h
+h:
+  %i = phi i32 [ 0, %0 ], [ %i2, %n ]
+  invoke void @once() to label %n unwind label %u
+n:
+  %i2 = add i32 %i, 1
+  %c = icmp ult i32 %i2, 2
+  br i1 %c, label %h, label %e
+u:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
+e:
+  ret void
+}
+
 ; These stay: an unknown bound, a call that may not be copied, a test that folds
 ; in some iterations, 60 calls, no end.
 ; CHECK-LABEL: @stay
