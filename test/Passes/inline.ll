@@ -1434,6 +1434,47 @@ define internal i32 @large_twice(i32 %v0) {
   ret i32 %v90
 }
 
+; A switch costs more without jump tables.
+; CHECK-LABEL: define i32 @calls_switch(
+; CHECK-NEXT:    call i32 @large_switch(
+; CHECK-NEXT:    switch i32 %0,
+define i32 @calls_switch(i32 %x) {
+  %a = call i32 @large_switch(i32 %x)
+  %b = call i32 @switch_with_table(i32 %x)
+  %r = add i32 %a, %b
+  ret i32 %r
+}
+define i32 @switch_with_table(i32 %x) {
+  switch i32 %x, label %d [ i32 0, label %c0 i32 1, label %c1 i32 2, label %c2 i32 3, label %c3 i32 4, label %c4 i32 5, label %c0 i32 6, label %c1 i32 7, label %c2 i32 8, label %c3 i32 9, label %c4 i32 10, label %c0 i32 11, label %c1 i32 12, label %c2 i32 13, label %c3 i32 14, label %c4 i32 15, label %c0 i32 16, label %c1 i32 17, label %c2 i32 18, label %c3 i32 19, label %c4 i32 20, label %c0 i32 21, label %c1 i32 22, label %c2 i32 23, label %c3 i32 24, label %c4 i32 25, label %c0 i32 26, label %c1 i32 27, label %c2 i32 28, label %c3 i32 29, label %c4 i32 30, label %c0 i32 31, label %c1 i32 32, label %c2 i32 33, label %c3 i32 34, label %c4 i32 35, label %c0 ]
+c0:
+  ret i32 7
+c1:
+  ret i32 11
+c2:
+  ret i32 5
+c3:
+  ret i32 2
+c4:
+  ret i32 9
+d:
+  ret i32 0
+}
+define i32 @large_switch(i32 %x) "no-jump-tables"="true" {
+  switch i32 %x, label %d [ i32 0, label %c0 i32 1, label %c1 i32 2, label %c2 i32 3, label %c3 i32 4, label %c4 i32 5, label %c0 i32 6, label %c1 i32 7, label %c2 i32 8, label %c3 i32 9, label %c4 i32 10, label %c0 i32 11, label %c1 i32 12, label %c2 i32 13, label %c3 i32 14, label %c4 i32 15, label %c0 i32 16, label %c1 i32 17, label %c2 i32 18, label %c3 i32 19, label %c4 i32 20, label %c0 i32 21, label %c1 i32 22, label %c2 i32 23, label %c3 i32 24, label %c4 i32 25, label %c0 i32 26, label %c1 i32 27, label %c2 i32 28, label %c3 i32 29, label %c4 i32 30, label %c0 i32 31, label %c1 i32 32, label %c2 i32 33, label %c3 i32 34, label %c4 i32 35, label %c0 ]
+c0:
+  ret i32 7
+c1:
+  ret i32 11
+c2:
+  ret i32 5
+c3:
+  ret i32 2
+c4:
+  ret i32 9
+d:
+  ret i32 0
+}
+
 ; CHECK: attributes #[[#NULL]] = { null_pointer_is_valid }
 ; CHECK-DAG:   [[B]] = !DILocation(line: 12, scope: !{{[0-9]+}}, inlinedAt: [[AT:![0-9]+]])
 ; CHECK-DAG:   [[LOOP]] = distinct !{[[LOOP]], [[S:![0-9]+]], [[E:![0-9]+]], [[P:![0-9]+]]}

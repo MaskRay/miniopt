@@ -281,6 +281,8 @@ struct FunctionInfo {
   bool no_vectorize;
   // optsize or minsize: passes that copy code have lower limits.
   bool optimizes_size;
+  // A switch becomes comparisons, for example with -fno-jump-tables.
+  bool no_jump_tables;
   // The function that runs is this body, not a copy that was optimized otherwise.
   bool is_exact;
   // Calls in the functions of the module before inlining, and how often it is an argument of one.

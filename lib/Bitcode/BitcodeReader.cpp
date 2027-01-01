@@ -888,12 +888,16 @@ void Bitcode::addFunctions() {
     i.is_local = g.isLocal() || (g.linkage == 19 && has(AttrLikelyModuleLocal));
     i.is_discardable = (g.isLocal() || g.linkage == 12 || g.linkage == 18 || g.linkage == 19) &&
                        (!g.comdat || comdat_users[g.comdat] == 1);
-    const Attribute *no_tail_calls = findAttribute(g.attributes, function_index, "disable-tail-calls");
+    auto is_true = [&](std::string_view name) {
+      const Attribute *a = findAttribute(g.attributes, function_index, name);
+      return a && a->text == "true";
+    };
+    i.no_jump_tables = is_true("no-jump-tables");
     const Attribute *target = findAttribute(g.attributes, function_index, "target-features");
     i.optimizes_size = has(AttrMinSize) || has(AttrOptimizeForSize);
     i.no_vectorize = i.optimizes_size || has(AttrNoImplicitFloat) || has(AttrOptimizeNone) ||
                      !hasVectorRegisters(triple, target ? target->text : std::string_view());
-    i.no_tail_recursion = fieldsOf(types[g.type])[0] || (no_tail_calls && no_tail_calls->text == "true");
+    i.no_tail_recursion = fieldsOf(types[g.type])[0] || is_true("disable-tail-calls");
     info.symbols[b.global].function = info.functions.push(i);
   }
 }

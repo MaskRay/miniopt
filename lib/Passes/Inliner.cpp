@@ -86,8 +86,9 @@ int Inliner::costOf(const Func &f, OpId op) const {
                ? 0
                : inst_cost;
   case Opcode::Switch: {
-    int cases = def.numOperands() - 1;
-    return 2 * inst_cost * (cases <= 3 ? cases : std::min(cases * 3 / 2 - 1, cases / 2 + 2));
+    const int cases = def.numOperands() - 1, compares = cases <= 3 ? cases : cases * 3 / 2 - 1;
+    // The second number is for a jump table.
+    return 2 * inst_cost * (m.functions[f.index].no_jump_tables ? compares : std::min(compares, cases / 2 + 2));
   }
   case Opcode::Call:
   case Opcode::Invoke: {
