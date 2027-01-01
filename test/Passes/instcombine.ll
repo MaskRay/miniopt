@@ -1464,4 +1464,30 @@ define i1 @below_maximum(i32 %0) {
   ret i1 %c
 }
 
+; CHECK-LABEL: @shifted_ones(
+; CHECK-NEXT:    ret i32 -1
+define i32 @shifted_ones(i32 %0) {
+  %x = ashr i32 -1, %0
+  ret i32 %x
+}
+
+; An absolute value is not less than 0, but may be NaN.
+; CHECK-LABEL: @absolute(
+; CHECK-NEXT:    [[A:%.*]] = call double @llvm.fabs.f64(double %0)
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    [[C:%.*]] = fcmp oge double [[A]], 0.000000e+00
+; CHECK-NEXT:    call void @use1(i1 [[C]])
+define void @absolute(double %0) {
+  %a = call double @llvm.fabs.f64(double %0)
+  %b = fcmp olt double %a, 0.0
+  call void @use1(i1 %b)
+  %c = fcmp ule double 0.0, %a
+  call void @use1(i1 %c)
+  %d = fcmp oge double %a, 0.0
+  call void @use1(i1 %d)
+  ret void
+}
+declare double @llvm.fabs.f64(double)
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

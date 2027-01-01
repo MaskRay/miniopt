@@ -222,6 +222,8 @@ OpId Simplifier::simplifyBinary(OpId op) {
     // 0 divided or shifted.
     if (def.opc >= Opcode::UDiv && def.opc <= Opcode::AShr)
       return x;
+  } else if (def.opc == Opcode::AShr && isInt(x) && f.constBits(x) == ones) {
+    return x;
   }
   if (x == y)
     switch (def.opc) {
@@ -438,6 +440,9 @@ OpId Simplifier::simplifyFCmp(OpId op) {
   } else if (std::isinf(a) || std::isinf(b)) {
     // Nothing is greater than +inf or less than -inf.
     possible &= a > b ? ~Less : ~Greater;
+  } else if (const Op &v = f[is_x_const ? y : x];
+             a == 0 && b == 0 && v.opc == Opcode::Call && m.calls[v.extra].kind == Intrinsic::FAbs) {
+    possible &= is_x_const ? ~Greater : ~Less;
   }
   const unsigned holds = outcomesOf(f[op]) & possible;
   return !holds ? getInt(f[op].type, 0) : holds == possible ? getInt(f[op].type, 1) : OpId::None;
