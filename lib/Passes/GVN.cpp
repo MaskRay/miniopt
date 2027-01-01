@@ -279,6 +279,23 @@ OpId GVN::decide(Func &f, OpId op, uint32_t block) {
   Pred p = getPred(f[op]);
   ValueRange is_true(p, f.constBits(c), bits), is_false(invertPred(p), f.constBits(c), bits);
   int result = decide(x, is_true, is_false, block);
+  // Uses that `cond`, which may be a comparison of `v`, is `holds`.
+  auto decide_if = [&](OpId cond, bool holds, OpId v) {
+    if (f[cond].opc != Opcode::ICmp || f.operand(cond, 0) != v || !isKnown(f, f.operand(cond, 1)))
+      return -1;
+    const Pred q = getPred(f[cond]);
+    return compare({holds ? q : invertPred(q), f.constBits(f.operand(cond, 1)), bits}, is_true, is_false);
+  };
+  if (result < 0 && f[x].opc == Opcode::Select) {
+    // select (ult v, 64), v, 64 is at most 64.
+    int arms[2];
+    for (uint32_t i = 0; i != 2; ++i) {
+      const OpId v = f.operand(x, i + 1);
+      arms[i] = isKnown(f, v) ? evaluate(p, f.constBits(v), f.constBits(c), bits) : decide_if(f.operand(x, 0), !i, v);
+    }
+    if (arms[0] == arms[1])
+      result = arms[0];
+  }
   if (result < 0 && f[x].opc == Opcode::Phi && f[x].numOperands() <= 8) {
     // Each operand on its edge.
     BlockId b = f[x].block;
@@ -291,11 +308,7 @@ OpId GVN::decide(Func &f, OpId op, uint32_t block) {
         r = decide(v, is_true, is_false, dt.number[f[t].block]);
         BlockRange succs = f.succs(f[t].block);
         if (r < 0 && f[t].opc == Opcode::CondBr && succs[0] != succs[1])
-          if (OpId cond = f.operand(t, 0); f[cond].opc == Opcode::ICmp && f.operand(cond, 0) == v)
-            if (OpId d = f.operand(cond, 1); isKnown(f, d)) {
-              Pred q = getPred(f[cond]);
-              r = compare({succs[0] == b ? q : invertPred(q), f.constBits(d), bits}, is_true, is_false);
-            }
+          r = decide_if(f.operand(t, 0), succs[0] == b, v);
       }
       if (r < 0 || (result >= 0 && r != result))
         return OpId::None;
