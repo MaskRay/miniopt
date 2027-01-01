@@ -144,7 +144,9 @@ struct TypeInfo {
   // that a pass created is Other and has the number of elements in bits.
   TypeId element{};
 
-  // Returns the number of bytes that a load or store of the type accesses: 6 for an i48, whose size is 8.
+  // Returns an upper bound of the bytes that a load or store of the type accesses. It is 6 for an i48, whose size is 8,
+  // but also 16 for an x86_fp80 or a <3 x float>, which access 10 and 12. So it does not show that a store overwrites
+  // all of an object.
   uint64_t accessSize() const { return kind == TypeKind::Int ? (bits + 7) / 8 : size; }
 };
 
