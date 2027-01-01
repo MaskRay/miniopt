@@ -189,8 +189,10 @@ class SimplifyCFG : Pass {
   Vec<BlockId> rpo;
   // Whether an edge from a block that is not before it enters the block.
   Vec<bool, BlockId> is_header;
+  Vec<OpId> worklist;
 
   void findHeaders(const Func &f, const Vec<BlockId> &order);
+  void replaceByConstant(Func &f, OpId op, OpId c);
   void branchTo(Func &f, BlockId b, uint32_t i);
   bool simplifyPhis(Func &f, BlockId b);
   bool switchToBranch(Func &f, BlockId b);

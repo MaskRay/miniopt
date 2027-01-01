@@ -20,6 +20,23 @@ void SimplifyCFG::branchTo(Func &f, BlockId b, uint32_t i) {
   f.appendBr(b, loc);
 }
 
+// Replaces `op` by a constant, and folds the ops that use it: no later pass may do so.
+void SimplifyCFG::replaceByConstant(Func &f, OpId op, OpId c) {
+  auto replace = [&](OpId v, OpId by) {
+    if (isConstant(f[by].opc))
+      for (UseRef u : f.uses(v))
+        if (isArithmetic(f[u.user].opc))
+          worklist.push(temp, u.user);
+    f.replaceAllUses(v, by);
+    f.erase(v);
+  };
+  replace(op, c);
+  while (!worklist.empty())
+    if (const OpId user = worklist.pop(); f[user].opc != Opcode::Dead)
+      if (const OpId v = simplify(f, m, user); v != OpId::None)
+        replace(user, v);
+}
+
 // Replaces phis whose operands are all the same value or the phi itself.
 bool SimplifyCFG::simplifyPhis(Func &f, BlockId b) {
   bool changed = false;
@@ -27,8 +44,12 @@ bool SimplifyCFG::simplifyPhis(Func &f, BlockId b) {
     OpId same = simplify(f, m, op);
     if (same == OpId::None)
       continue;
-    f.replaceAllUses(op, same);
-    f.erase(op);
+    if (isConstant(f[same].opc)) {
+      replaceByConstant(f, op, same);
+    } else {
+      f.replaceAllUses(op, same);
+      f.erase(op);
+    }
     changed = true;
   }
   return changed;

@@ -741,3 +741,28 @@ f:
 !12 = !{!"branch_weights", i32 1, i32 100}
 !13 = !{!"branch_weights", !"expected", i32 1, i32 98}
 !14 = !{!"branch_weights", !"expected", i32 2000, i32 1}
+
+; What uses a phi that becomes a constant is folded, as no other pass may follow.
+; CHECK-LABEL: @folded_users(
+; CHECK-NEXT:    call void @use(i32 1)
+; CHECK-NEXT:    call void @use(i32 9)
+; CHECK-NEXT:    ret void
+define void @folded_users(i1 %0) {
+  br i1 %0, label %a, label %b
+a:
+  br label %b
+b:
+  %p = phi i8 [ 0, %1 ], [ 0, %a ]
+  call void @use(i32 1)
+  %t = trunc nuw i8 %p to i1
+  %n = xor i1 %t, true
+  br i1 %n, label %c, label %d
+c:
+  %x = zext i8 %p to i32
+  %y = add i32 %x, 9
+  call void @use(i32 %y)
+  ret void
+d:
+  call void @use(i32 2)
+  ret void
+}
