@@ -11,7 +11,7 @@ CallGraph::CallGraph(ModuleInfo &m, std::span<const Func> funcs)
   };
   OwnedVec<Frame> stack;
   OwnedVec<uint32_t> callees;
-  OwnedVec<Call> all_calls;
+  OwnedVec<Call> all_calls, arguments;
   // Tarjan's algorithm for the cycles: the functions whose cycles may not be
   // complete, and the first of them that each function reaches, or none.
   OwnedVec<uint32_t> open, lowest;
@@ -25,6 +25,12 @@ CallGraph::CallGraph(ModuleInfo &m, std::span<const Func> funcs)
       ++m.functions[callee].num_calls;
       callees.push(callee);
       all_calls.push({function, callee});
+    }
+    // A call through a parameter may become direct. The function must be finished then.
+    for (uint32_t argument : f.imported_arguments) {
+      ++m.functions[argument].num_calls;
+      callees.push(argument);
+      arguments.push({function, argument});
     }
     stack.push({function, begin, callees.size()});
   };
@@ -69,6 +75,9 @@ CallGraph::CallGraph(ModuleInfo &m, std::span<const Func> funcs)
       calls.push(c);
     else if (c.callee != c.caller)
       is_called_before[c.callee] = true;
+  for (Call c : arguments)
+    if (position[c.callee] < position[c.caller])
+      calls.push(c);
   for (uint32_t i = 0; i != m.calls.size(); ++i) {
     if (m.calls[i].callee == ~0u)
       continue;

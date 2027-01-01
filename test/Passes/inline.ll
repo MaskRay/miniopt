@@ -578,9 +578,13 @@ define internal void @dead_b() {
 define linkonce_odr void @kept_by_table() {
   ret void
 }
-; A call that passes the function.
+; A call that passes the function. That of @not_kept is gone.
 define void @passes_it() {
-  call void @kept_by_argument(ptr @kept_by_argument)
+  call void @use(ptr @kept_by_argument)
+  call void @not_kept(ptr @not_kept)
+  ret void
+}
+define internal void @not_kept(ptr %f) {
   ret void
 }
 ; CHECK: define internal void @kept_by_argument(
@@ -1162,6 +1166,272 @@ define i32 @small_calls_sized(i32 %0) optsize {
 define i32 @smaller_calls_sized(i32 %0) minsize {
   %a = call i32 @sized(i32 %0)
   ret i32 %a
+}
+
+; A parameter is called that is a function after inlining, here through two calls.
+; CHECK-LABEL: define i32 @passes_function(
+; CHECK-NOT:     call
+; CHECK:         ret i32
+define i32 @passes_function(ptr %p, ptr %q) {
+  %r = call i32 @pass_on(ptr @compare, ptr %p, ptr %q)
+  ret i32 %r
+}
+define internal i32 @pass_on(ptr %f, ptr %p, ptr %q) {
+  %r = call i32 @call_twice(ptr %q, ptr %p, ptr %f)
+  ret i32 %r
+}
+define internal i32 @call_twice(ptr %p, ptr %q, ptr %f) {
+  %a = call i32 %f(ptr %p, ptr %q)
+  %b = call i32 %f(ptr %q, ptr %p)
+  %r = xor i32 %a, %b
+  ret i32 %r
+}
+define internal i32 @compare(ptr %p, ptr %q) {
+  %a = load i32, ptr %p
+  %b = load i32, ptr %q
+  %r = sub i32 %a, %b
+  ret i32 %r
+}
+
+; @unfinished comes after @passes_unfinished, which it calls. The type of @other_type is not that of the call.
+; CHECK-LABEL: define void @unfinished(
+; CHECK-LABEL: define void @passes_unfinished(
+; CHECK-NEXT:    call void @unfinished(ptr %0)
+; CHECK-NEXT:    call void @other_type(ptr %0)
+; CHECK-NEXT:    ret void
+define void @unfinished(ptr %p) {
+  call void @use(ptr %p)
+  call void @passes_unfinished(ptr %p)
+  ret void
+}
+define void @passes_unfinished(ptr %p) noinline {
+  call void @call_with(ptr @unfinished, ptr %p)
+  call void @call_with(ptr @other_type, ptr %p)
+  ret void
+}
+define internal void @call_with(ptr %f, ptr %p) {
+  call void %f(ptr %p)
+  ret void
+}
+define void @other_type(i64 %x) {
+  ret void
+}
+
+; @call_medium is only inlined where the function is known, so two levels at once.
+; CHECK-LABEL: define i32 @passes_through(
+; CHECK-NOT:     call
+; CHECK:         ret i32
+; CHECK-LABEL: define i32 @pass_through(
+; CHECK:         call i32 @call_medium(
+define i32 @passes_through(i32 %x) {
+  %r = call i32 @pass_through(ptr @increment, i32 %x)
+  ret i32 %r
+}
+define i32 @pass_through(ptr %f, i32 %x) {
+  %r = call i32 @call_medium(i32 %x, ptr %f)
+  ret i32 %r
+}
+define i32 @call_medium(i32 %x, ptr %f) {
+  %v0 = call i32 %f(i32 %x)
+  %v1 = xor i32 %v0, 3
+  %v2 = mul i32 %v1, 4
+  %v3 = xor i32 %v2, 5
+  %v4 = mul i32 %v3, 6
+  %v5 = xor i32 %v4, 7
+  %v6 = mul i32 %v5, 8
+  %v7 = xor i32 %v6, 9
+  %v8 = mul i32 %v7, 10
+  %v9 = xor i32 %v8, 11
+  %v10 = mul i32 %v9, 12
+  %v11 = xor i32 %v10, 13
+  %v12 = mul i32 %v11, 14
+  %v13 = xor i32 %v12, 15
+  %v14 = mul i32 %v13, 16
+  %v15 = xor i32 %v14, 17
+  %v16 = mul i32 %v15, 18
+  %v17 = xor i32 %v16, 19
+  %v18 = mul i32 %v17, 20
+  %v19 = xor i32 %v18, 21
+  %v20 = mul i32 %v19, 22
+  %v21 = xor i32 %v20, 23
+  %v22 = mul i32 %v21, 24
+  %v23 = xor i32 %v22, 25
+  %v24 = mul i32 %v23, 26
+  %v25 = xor i32 %v24, 27
+  %v26 = mul i32 %v25, 28
+  %v27 = xor i32 %v26, 29
+  %v28 = mul i32 %v27, 30
+  %v29 = xor i32 %v28, 31
+  %v30 = mul i32 %v29, 32
+  %v31 = xor i32 %v30, 33
+  %v32 = mul i32 %v31, 34
+  %v33 = xor i32 %v32, 35
+  %v34 = mul i32 %v33, 36
+  %v35 = xor i32 %v34, 37
+  %v36 = mul i32 %v35, 38
+  %v37 = xor i32 %v36, 39
+  %v38 = mul i32 %v37, 40
+  %v39 = xor i32 %v38, 41
+  %v40 = mul i32 %v39, 42
+  %v41 = xor i32 %v40, 43
+  %v42 = mul i32 %v41, 44
+  %v43 = xor i32 %v42, 45
+  %v44 = mul i32 %v43, 46
+  %v45 = xor i32 %v44, 47
+  %v46 = mul i32 %v45, 48
+  %v47 = xor i32 %v46, 49
+  %v48 = mul i32 %v47, 50
+  %v49 = xor i32 %v48, 51
+  %v50 = mul i32 %v49, 52
+  %v51 = xor i32 %v50, 53
+  %v52 = mul i32 %v51, 54
+  %v53 = xor i32 %v52, 55
+  %v54 = mul i32 %v53, 56
+  %v55 = xor i32 %v54, 57
+  %v56 = mul i32 %v55, 58
+  %v57 = xor i32 %v56, 59
+  %v58 = mul i32 %v57, 60
+  %v59 = xor i32 %v58, 61
+  %v60 = mul i32 %v59, 62
+  %v61 = xor i32 %v60, 63
+  %v62 = mul i32 %v61, 64
+  %v63 = xor i32 %v62, 65
+  %v64 = mul i32 %v63, 66
+  %v65 = xor i32 %v64, 67
+  %v66 = mul i32 %v65, 68
+  %v67 = xor i32 %v66, 69
+  %v68 = mul i32 %v67, 70
+  %v69 = xor i32 %v68, 71
+  %v70 = mul i32 %v69, 72
+  %v71 = xor i32 %v70, 73
+  %v72 = mul i32 %v71, 74
+  %v73 = xor i32 %v72, 75
+  %v74 = mul i32 %v73, 76
+  %v75 = xor i32 %v74, 77
+  %v76 = mul i32 %v75, 78
+  %v77 = xor i32 %v76, 79
+  %v78 = mul i32 %v77, 80
+  %v79 = xor i32 %v78, 81
+  %v80 = mul i32 %v79, 82
+  %v81 = xor i32 %v80, 83
+  %v82 = mul i32 %v81, 84
+  %v83 = xor i32 %v82, 85
+  %v84 = mul i32 %v83, 86
+  ret i32 %v84
+}
+define i32 @increment(i32 %x) {
+  %r = add i32 %x, 1
+  ret i32 %r
+}
+
+; The bonus for the last call does not count, also for the only direct call.
+; CHECK-LABEL: define i32 @passes_large(
+; CHECK:         call i32 @large_twice(
+; CHECK:         call i32 @large_twice(
+; CHECK:         call i32 @large_twice(
+define i32 @passes_large(i32 %x) {
+  %r = call i32 @call_twice_value(ptr @large_twice, i32 %x)
+  %s = call i32 @large_twice(i32 %r)
+  ret i32 %s
+}
+define internal i32 @call_twice_value(ptr %f, i32 %x) {
+  %a = call i32 %f(i32 %x)
+  %b = call i32 %f(i32 %a)
+  ret i32 %b
+}
+; CHECK: define internal i32 @large_twice(
+define internal i32 @large_twice(i32 %v0) {
+  %v1 = xor i32 %v0, 3
+  %v2 = mul i32 %v1, 4
+  %v3 = xor i32 %v2, 5
+  %v4 = mul i32 %v3, 6
+  %v5 = xor i32 %v4, 7
+  %v6 = mul i32 %v5, 8
+  %v7 = xor i32 %v6, 9
+  %v8 = mul i32 %v7, 10
+  %v9 = xor i32 %v8, 11
+  %v10 = mul i32 %v9, 12
+  %v11 = xor i32 %v10, 13
+  %v12 = mul i32 %v11, 14
+  %v13 = xor i32 %v12, 15
+  %v14 = mul i32 %v13, 16
+  %v15 = xor i32 %v14, 17
+  %v16 = mul i32 %v15, 18
+  %v17 = xor i32 %v16, 19
+  %v18 = mul i32 %v17, 20
+  %v19 = xor i32 %v18, 21
+  %v20 = mul i32 %v19, 22
+  %v21 = xor i32 %v20, 23
+  %v22 = mul i32 %v21, 24
+  %v23 = xor i32 %v22, 25
+  %v24 = mul i32 %v23, 26
+  %v25 = xor i32 %v24, 27
+  %v26 = mul i32 %v25, 28
+  %v27 = xor i32 %v26, 29
+  %v28 = mul i32 %v27, 30
+  %v29 = xor i32 %v28, 31
+  %v30 = mul i32 %v29, 32
+  %v31 = xor i32 %v30, 33
+  %v32 = mul i32 %v31, 34
+  %v33 = xor i32 %v32, 35
+  %v34 = mul i32 %v33, 36
+  %v35 = xor i32 %v34, 37
+  %v36 = mul i32 %v35, 38
+  %v37 = xor i32 %v36, 39
+  %v38 = mul i32 %v37, 40
+  %v39 = xor i32 %v38, 41
+  %v40 = mul i32 %v39, 42
+  %v41 = xor i32 %v40, 43
+  %v42 = mul i32 %v41, 44
+  %v43 = xor i32 %v42, 45
+  %v44 = mul i32 %v43, 46
+  %v45 = xor i32 %v44, 47
+  %v46 = mul i32 %v45, 48
+  %v47 = xor i32 %v46, 49
+  %v48 = mul i32 %v47, 50
+  %v49 = xor i32 %v48, 51
+  %v50 = mul i32 %v49, 52
+  %v51 = xor i32 %v50, 53
+  %v52 = mul i32 %v51, 54
+  %v53 = xor i32 %v52, 55
+  %v54 = mul i32 %v53, 56
+  %v55 = xor i32 %v54, 57
+  %v56 = mul i32 %v55, 58
+  %v57 = xor i32 %v56, 59
+  %v58 = mul i32 %v57, 60
+  %v59 = xor i32 %v58, 61
+  %v60 = mul i32 %v59, 62
+  %v61 = xor i32 %v60, 63
+  %v62 = mul i32 %v61, 64
+  %v63 = xor i32 %v62, 65
+  %v64 = mul i32 %v63, 66
+  %v65 = xor i32 %v64, 67
+  %v66 = mul i32 %v65, 68
+  %v67 = xor i32 %v66, 69
+  %v68 = mul i32 %v67, 70
+  %v69 = xor i32 %v68, 71
+  %v70 = mul i32 %v69, 72
+  %v71 = xor i32 %v70, 73
+  %v72 = mul i32 %v71, 74
+  %v73 = xor i32 %v72, 75
+  %v74 = mul i32 %v73, 76
+  %v75 = xor i32 %v74, 77
+  %v76 = mul i32 %v75, 78
+  %v77 = xor i32 %v76, 79
+  %v78 = mul i32 %v77, 80
+  %v79 = xor i32 %v78, 81
+  %v80 = mul i32 %v79, 82
+  %v81 = xor i32 %v80, 83
+  %v82 = mul i32 %v81, 84
+  %v83 = xor i32 %v82, 85
+  %v84 = mul i32 %v83, 86
+  %v85 = xor i32 %v84, 87
+  %v86 = mul i32 %v85, 88
+  %v87 = xor i32 %v86, 89
+  %v88 = mul i32 %v87, 90
+  %v89 = xor i32 %v88, 91
+  %v90 = mul i32 %v89, 92
+  ret i32 %v90
 }
 
 ; CHECK: attributes #[[#NULL]] = { null_pointer_is_valid }

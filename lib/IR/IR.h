@@ -283,7 +283,7 @@ struct FunctionInfo {
   bool optimizes_size;
   // The function that runs is this body, not a copy that was optimized otherwise.
   bool is_exact;
-  // Calls in the functions of the module before inlining.
+  // Calls in the functions of the module before inlining, and how often it is an argument of one.
   uint32_t num_calls = 0;
 };
 
@@ -487,6 +487,7 @@ class Func {
     fn(f.inlined_locs);
     fn(f.inlined_calls);
     fn(f.imported_callees);
+    fn(f.imported_arguments);
   }
   OpId *findConst(const Op &c);
   void unlink(OpId op);
@@ -600,6 +601,9 @@ public:
   // The functions that it called before any pass; see calleeOf().
   Vec<uint32_t> imported_callees;
   void addImportedCallee(uint32_t callee) { imported_callees.push(*arena, callee); }
+  // The functions that it passed to calls before any pass.
+  Vec<uint32_t> imported_arguments;
+  void addImportedArgument(uint32_t function) { imported_arguments.push(*arena, function); }
   uint32_t addInlinedCall(uint32_t loc) { return inlined_calls.push(*arena, loc); }
   uint32_t addInlinedLoc(InlinedLoc l) { return first_inlined_loc + inlined_locs.push(*arena, l); }
   InlinedLoc getInlinedLoc(uint32_t loc) const {

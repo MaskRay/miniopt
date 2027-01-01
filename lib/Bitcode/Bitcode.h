@@ -80,8 +80,8 @@ private:
     uint8_t code;
     uint8_t linkage;
     bool is_declaration, is_constant;
-    // Has a use other than an access by a load, a store or a memory intrinsic,
-    // or if it is a function, by a call.
+    // Has a use other than an access by a load, a store or a memory intrinsic, or if it is a function, as the callee or
+    // an argument of a call.
     bool is_captured = false;
     bool is_externally_initialized = false;
     bool has_gc = false;

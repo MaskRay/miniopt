@@ -929,6 +929,11 @@ OpId BitcodeImporter::createCall(const Inst &i, BlockId at) {
   OpId call = create(is_invoke ? Opcode::Invoke : Opcode::Call, i, at, flags, callId(c));
   if (uint32_t callee = calleeOf(*out, b.info, call); callee != ~0u)
     out->addImportedCallee(callee);
+  OperandRange operands = out->operands(call);
+  for (OpId v : operands.first(operands.size() - 1))
+    if (const Op &def = (*out)[v]; def.opc == Opcode::ConstSymbol)
+      if (uint32_t function = b.info.symbols[def.extra].function; function != ~0u)
+        out->addImportedArgument(function);
   return call;
 }
 
@@ -1347,8 +1352,7 @@ void BitcodeImporter::findCaptures() {
         continue;
       const Bitcode::Global &g = b.globals[(*out)[v].extra];
       if (g.code == ModuleCode::Function) {
-        bool is_callee = isCall(def.opc) && j + 1 == range.size();
-        if (!is_callee && !g.is_declaration)
+        if (!isCall(def.opc) && !g.is_declaration)
           capture(v);
         continue;
       }
