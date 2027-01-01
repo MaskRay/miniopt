@@ -373,6 +373,39 @@ define void @float(double %0) {
 !0 = !{!"branch_weights", i32 1, i32 3}
 !1 = !{}
 
+; NaN is unordered with everything. Nothing is greater than +inf or less than -inf.
+; CHECK-LABEL: @compare_nan_inf(
+; CHECK-NEXT:  call void @use1(i1 false)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  call void @use1(i1 false)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  call void @use1(i1 false)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  [[G:%.*]] = fcmp olt double %0, +inf
+; CHECK-NEXT:  call void @use1(i1 [[G]])
+; CHECK-NEXT:  [[H:%.*]] = fcmp ole double %0, +inf
+; CHECK-NEXT:  call void @use1(i1 [[H]])
+; CHECK-NEXT:  ret void
+define void @compare_nan_inf(double %0, float %1) {
+  %a = fcmp one double %0, 0x7FF8000000000000
+  call void @use1(i1 %a)
+  %b = fcmp ult float 0x7FF8000000000000, %1
+  call void @use1(i1 %b)
+  %c = fcmp ogt double %0, 0x7FF0000000000000
+  call void @use1(i1 %c)
+  %d = fcmp uge double 0x7FF0000000000000, %0
+  call void @use1(i1 %d)
+  %e = fcmp olt float %1, 0xFFF0000000000000
+  call void @use1(i1 %e)
+  %f = fcmp ule float 0xFFF0000000000000, %1
+  call void @use1(i1 %f)
+  %g = fcmp olt double %0, 0x7FF0000000000000
+  call void @use1(i1 %g)
+  %h = fcmp ole double %0, 0x7FF0000000000000
+  call void @use1(i1 %h)
+  ret void
+}
+
 ; pow (X, 2) may set errno.
 ; CHECK-LABEL: @power
 ; CHECK-NEXT:  [[S:%.*]] = fmul double %0, %0

@@ -368,14 +368,25 @@ OpId Simplifier::simplifyFloat(OpId op) {
 
 OpId Simplifier::simplifyFCmp(OpId op) {
   OpId x = f.operand(op, 0), y = f.operand(op, 1);
-  if (f[x].opc != Opcode::ConstFP || f[y].opc != Opcode::ConstFP || m.types[f[op].type].kind != TypeKind::Int)
+  const bool is_x_const = f[x].opc == Opcode::ConstFP, is_y_const = f[y].opc == Opcode::ConstFP;
+  if (!(is_x_const || is_y_const) || m.types[f[op].type].kind != TypeKind::Int)
     return OpId::None;
-  double a = getFloat(x), b = getFloat(y);
-  if (classify(f[x].type, a) == FP_SUBNORMAL || classify(f[x].type, b) == FP_SUBNORMAL)
-    return OpId::None;
-  // The bits of LLVM's predicates: equal, greater, less, unordered.
-  unsigned outcome = std::isunordered(a, b) ? 8 : a == b ? 1 : a > b ? 2 : 4;
-  return getInt(f[op].type, (f[op].flags >> PredShift & outcome) != 0);
+  // A set of outcomes, with the bits of LLVM's predicates.
+  enum : unsigned { Equal = 1, Greater = 2, Less = 4, Unordered = 8 };
+  unsigned possible = Equal | Greater | Less | Unordered;
+  const double a = is_x_const ? getFloat(x) : 0, b = is_y_const ? getFloat(y) : 0;
+  if (std::isunordered(a, b)) {
+    possible = Unordered;
+  } else if (is_x_const && is_y_const) {
+    if (classify(f[x].type, a) == FP_SUBNORMAL || classify(f[x].type, b) == FP_SUBNORMAL)
+      return OpId::None;
+    possible = a == b ? Equal : a > b ? Greater : Less;
+  } else if (std::isinf(a) || std::isinf(b)) {
+    // Nothing is greater than +inf or less than -inf.
+    possible &= a > b ? ~Less : ~Greater;
+  }
+  const unsigned holds = f[op].flags >> PredShift & possible;
+  return !holds ? getInt(f[op].type, 0) : holds == possible ? getInt(f[op].type, 1) : OpId::None;
 }
 
 OpId Simplifier::simplifyGEP(OpId op) {
