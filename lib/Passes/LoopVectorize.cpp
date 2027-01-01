@@ -110,9 +110,6 @@ bool LoopVectorize::feedsOnlyPhi(const Func &f, const Reduction &r) const {
   return true;
 }
 
-// LLVM's predicates of fcmp.
-constexpr unsigned OEQ = 1, OGT = 2, OLT = 4, FTrue = 15;
-
 // Whether `r` is the least or the greatest of its start and other numbers.
 bool LoopVectorize::findMinMax(const Func &f, Reduction &r) const {
   if (f[r.next].opc != Opcode::Select)
@@ -345,7 +342,7 @@ bool LoopVectorize::addAccess(const Func &f, OpId op) {
 // Finds how many iterations can run at once, and which groups of accesses must
 // not overlap for that.
 bool LoopVectorize::checkDependences(const Func &f) {
-  max_lanes = 32;
+  max_lanes = 64;
   checks.clear();
   for (uint32_t y = 0; y != accesses.size(); ++y)
     for (uint32_t x = 0; x != y; ++x) {

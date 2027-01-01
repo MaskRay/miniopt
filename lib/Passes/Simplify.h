@@ -6,23 +6,6 @@
 #include <span>
 
 namespace miniopt {
-// Predicates of ICmp in LLVM's order.
-enum class Pred : uint8_t { EQ, NE, UGT, UGE, ULT, ULE, SGT, SGE, SLT, SLE };
-
-inline Pred getPred(const Op &def) { return Pred(def.flags >> PredShift); }
-inline unsigned predFlags(Pred p) { return unsigned(p) << PredShift; }
-constexpr bool isSigned(Pred p) { return p >= Pred::SGT; }
-constexpr bool isEquality(Pred p) { return p <= Pred::NE; }
-constexpr Pred toUnsigned(Pred p) { return isSigned(p) ? Pred(int(p) - int(Pred::SGT) + int(Pred::UGT)) : p; }
-// The orders come in fours, >, >=, <, <=, from UGT = 2 and from SGT = 6 on.
-constexpr Pred invertPred(Pred p) { return isEquality(p) ? Pred(int(p) ^ 1) : Pred((int(p) - 2 ^ 3) + 2); }
-// The predicate for exchanged operands.
-constexpr Pred swapPred(Pred p) { return isEquality(p) ? p : Pred((int(p) - 2 ^ 2) + 2); }
-// > for >=, < for <=, and the reverse.
-constexpr Pred flipStrictness(Pred p) { return Pred((int(p) - 2 ^ 1) + 2); }
-static_assert(invertPred(Pred::UGT) == Pred::ULE && invertPred(Pred::SGE) == Pred::SLT);
-static_assert(swapPred(Pred::UGE) == Pred::ULE && swapPred(Pred::SLT) == Pred::SGT);
-static_assert(flipStrictness(Pred::ULE) == Pred::ULT && flipStrictness(Pred::SGT) == Pred::SGE);
 bool evaluate(Pred p, uint64_t a, uint64_t b, unsigned bits);
 
 inline bool isCommutative(Opcode opc) {

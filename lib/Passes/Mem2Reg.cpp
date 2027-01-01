@@ -13,8 +13,7 @@ bool Mem2Reg::canConvert(TypeId from, TypeId to) const {
   // Padding bits have no value; two pointer types are two address spaces.
   if (a.bits != b.bits || a.bits != 8 * a.size || a.bits != 8 * b.size)
     return false;
-  return (a.kind == TypeKind::Int) != (b.kind == TypeKind::Int) && a.kind != TypeKind::Other &&
-         b.kind != TypeKind::Other;
+  return (a.kind == TypeKind::Int) != (b.kind == TypeKind::Int) && a.kind < TypeKind::Other && b.kind < TypeKind::Other;
 }
 
 void Mem2Reg::access(uint32_t v, TypeId type, bool is_store, uint32_t n) {
