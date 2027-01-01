@@ -60,13 +60,18 @@ void Func::linkToValue(uint32_t record) {
   first = record;
 }
 
-uint32_t Func::addRecord(DebugRecord r, OpId after, BlockId b) {
+uint32_t Func::createRecord(DebugRecord r) {
   if (!r.is_address)
     r.offset += std::exchange(r.pointee_offset, 0);
   uint32_t record = records.push(*arena, r);
   ++instances[r.instance].num_records;
   record_links.push(*arena, {~0u, ~0u});
   linkToValue(record);
+  return record;
+}
+
+uint32_t Func::addRecord(const DebugRecord &r, OpId after, BlockId b) {
+  const uint32_t record = createRecord(r);
   appendRecords({record, record}, after, b);
   return record;
 }
