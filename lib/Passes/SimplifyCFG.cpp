@@ -272,7 +272,7 @@ static OpId findLastStore(const Func &f, const ModuleInfo &m, BlockId b, OpId st
       op = f.last(b);
     }
     const Op &def = f[op];
-    if (def.opc == Opcode::Call && m.calls[def.extra].writes)
+    if (isCall(def.opc) && m.calls[def.extra].writes)
       break;
     if (def.opc == Opcode::Store)
       return f.operand(op, 1) == f.operand(store, 1) && f[f.operand(op, 0)].type == f[f.operand(store, 0)].type &&

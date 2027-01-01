@@ -1,6 +1,7 @@
 ; RUN: miniopt -verify -passes=simplifycfg -S %s -o - | FileCheck %s
 
 declare void @use(i32)
+declare i32 @__gxx_personality_v0(...)
 
 ; Constant and duplicate branches; the merged block keeps the phi's value.
 ; CHECK-LABEL: @constant
@@ -506,12 +507,12 @@ end:
   ret i32 %r
 }
 
-; Another place, a call that writes, a volatile store, less alignment.
+; Another place, a call that writes, a volatile store, less alignment, an invoke that writes.
 ; CHECK-LABEL: @no_store(
-; CHECK-COUNT-4: br i1 %0
+; CHECK-COUNT-5: br i1 %0
 ; CHECK-NOT:   select
 ; CHECK:       ret void
-define void @no_store(i1 %0, ptr %1, ptr %2) {
+define void @no_store(i1 %0, ptr %1, ptr %2) personality ptr @__gxx_personality_v0 {
   store i32 0, ptr %1, align 4
   br i1 %0, label %then1, label %end1
 then1:
@@ -537,7 +538,18 @@ then4:
   store i32 1, ptr %2, align 4
   br label %end4
 end4:
+  store i32 0, ptr %2, align 4
+  invoke void @use(i32 0) to label %next unwind label %unwind
+next:
+  br i1 %0, label %then5, label %end5
+then5:
+  store i32 1, ptr %2, align 4
+  br label %end5
+end5:
   ret void
+unwind:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
 }
 
 ; The loop at %b loses its only predecessor, itself, when its branch is folded.
