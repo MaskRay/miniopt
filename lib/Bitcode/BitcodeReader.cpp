@@ -1002,7 +1002,7 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
   i.always_inline = has_fn(AttrAlwaysInline);
   i.no_tail = c.is_notail;
   bool cannot_duplicate = has_fn(AttrNoDuplicate);
-  i.is_pinned = c.is_musttail || (!c.is_invoke && has_fn(AttrReturnsTwice)) || cannot_duplicate || is_scope_decl ||
+  i.is_pinned = c.is_musttail || has_fn(AttrReturnsTwice) || cannot_duplicate || is_scope_decl ||
                 is_named("llvm.va_start") || is_named("llvm.localescape");
   i.returns_no_alias = has(0, AttrNoAlias);
   i.no_duplicate = cannot_duplicate || has_fn(AttrConvergent) || is_scope_decl;

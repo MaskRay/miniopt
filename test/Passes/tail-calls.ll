@@ -6,6 +6,7 @@ declare void @g(ptr)
 declare void @borrow(ptr captures(none))
 declare ptr @same(ptr) memory(read)
 declare i32 @setjmp(ptr) returns_twice
+declare i32 @__gxx_personality_v0(...)
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 declare ptr @llvm.frameaddress.p0(i32)
 declare double @llvm.fabs.f64(double)
@@ -94,6 +95,18 @@ define void @returns_twice(ptr %0) {
   %r = call i32 @setjmp(ptr %0)
   call void @f()
   ret void
+}
+
+; CHECK-LABEL: @returns_twice_invoke(
+; CHECK:         {{^ *}}call void @f()
+define void @returns_twice_invoke(ptr %0) personality ptr @__gxx_personality_v0 {
+  %r = invoke i32 @setjmp(ptr %0) to label %next unwind label %unwind
+next:
+  call void @f()
+  ret void
+unwind:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
 }
 
 ; Of the intrinsics, only those of memory become calls.

@@ -15,7 +15,7 @@ bool TailRecursion::canReuseFrame(const Func &f) {
       if (def.opc == Opcode::Alloca && (def.numOperands() || b || !aa.isUncaptured(op)))
         return false;
       // For example, setjmp.
-      if (def.opc == Opcode::Call && m.calls[def.extra].is_pinned && !m.calls[def.extra].is_intrinsic)
+      if (isCall(def.opc) && m.calls[def.extra].is_pinned && !m.calls[def.extra].is_intrinsic)
         return false;
     }
   return true;

@@ -336,7 +336,7 @@ define i32 @scopes(ptr %p, ptr %q, i32 %n) {
 ; --- What stays a call ---
 
 ; CHECK-LABEL: define i32 @refused(
-; CHECK-COUNT-16: call {{.*}}@no_
+; CHECK-COUNT-17: call {{.*}}@no_
 ; CHECK-NEXT:  ret i32 0
 define i32 @refused(ptr %0, i32 %1) personality ptr @__gxx_personality_v0 {
   call void @no_attribute()
@@ -345,6 +345,7 @@ define i32 @refused(ptr %0, i32 %1) personality ptr @__gxx_personality_v0 {
   call void @no_dynamic_slot(i32 %1)
   call void @no_late_slot()
   call void @no_setjmp(ptr %0)
+  call void @no_setjmp_invoke(ptr %0)
   call void (...) @no_va_start()
   call void @no_other_type(i32 1)
   call void @no_other_features()
@@ -383,6 +384,14 @@ declare i32 @setjmp(ptr) returns_twice
 define void @no_setjmp(ptr %p) {
   call i32 @setjmp(ptr %p) returns_twice
   ret void
+}
+define void @no_setjmp_invoke(ptr %p) personality ptr @__gxx_personality_v0 {
+  invoke i32 @setjmp(ptr %p) to label %next unwind label %unwind
+next:
+  ret void
+unwind:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
 }
 declare void @llvm.va_start.p0(ptr)
 define void @no_va_start(...) {

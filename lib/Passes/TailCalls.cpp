@@ -57,7 +57,7 @@ bool TailCalls::run(Func &f) {
       const Op &def = f[op];
       if (def.opc == Opcode::Alloca)
         addAddress(op);
-      if (def.opc != Opcode::Call)
+      if (!isCall(def.opc))
         continue;
       const CallInfo &info = m.calls[def.extra];
       // For example, setjmp: the frame is needed after a later call.

@@ -3,6 +3,7 @@
 declare void @use(ptr nocapture)
 declare void @keep(ptr)
 declare i32 @setjmp(ptr) returns_twice
+declare i32 @__gxx_personality_v0(...)
 
 ; Two calls, one of which returns from its own block; %2 never changes, the slot
 ; stays in the entry.
@@ -164,6 +165,8 @@ d:
 ; CHECK:         call void @keep_byval
 ; CHECK-LABEL: define void @keep_setjmp
 ; CHECK:         call void @keep_setjmp
+; CHECK-LABEL: define void @keep_setjmp_invoke
+; CHECK:         call void @keep_setjmp_invoke
 define void @keep_slot(ptr %0) {
   %x = alloca [2 x i32]
   %y = getelementptr i32, ptr %x, i64 1
@@ -190,6 +193,15 @@ define void @keep_setjmp(ptr %0, ptr %1) {
   %3 = call i32 @setjmp(ptr %0) returns_twice
   call void @keep_setjmp(ptr %1, ptr %0)
   ret void
+}
+define void @keep_setjmp_invoke(ptr %0, ptr %1) personality ptr @__gxx_personality_v0 {
+  %3 = invoke i32 @setjmp(ptr %0) to label %next unwind label %unwind
+next:
+  call void @keep_setjmp_invoke(ptr %1, ptr %0)
+  ret void
+unwind:
+  %l = landingpad { ptr, i32 } cleanup
+  resume { ptr, i32 } %l
 }
 
 ; CHECK-LABEL: define void @keep_variadic
