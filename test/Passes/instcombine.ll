@@ -1533,4 +1533,13 @@ declare i32 @llvm.bswap.i32(i32)
 declare i32 @llvm.fshl.i32(i32, i32, i32)
 declare i32 @llvm.fshr.i32(i32, i32, i32)
 
+; Neither 4 nor 0 has a bit of the mask.
+; CHECK-LABEL: @mask_of_select(
+; CHECK-NEXT:    ret i32 0
+define i32 @mask_of_select(i1 %0) {
+  %x = select i1 %0, i32 4, i32 0
+  %y = and i32 %x, 98304
+  ret i32 %y
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

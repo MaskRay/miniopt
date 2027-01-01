@@ -296,8 +296,13 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
     return false;
   uint64_t c = f.constBits(y);
   int64_t sc = signExtend(c, bits);
-  if (def.opc == Opcode::And && !(possibleBits(f, x) & ~c))
-    return replace(f, op, UselessMask, x);
+  if (def.opc == Opcode::And) {
+    const uint64_t possible = possibleBits(f, x);
+    if (!(possible & ~c))
+      return replace(f, op, UselessMask, x);
+    if (!(possible & c))
+      return replace(f, op, UselessMask, getInt(f, t, 0));
+  }
 
   // Values of one bit have xor for all of these.
   if (def.opc == Opcode::Sub)
