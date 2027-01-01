@@ -11,6 +11,7 @@ add_library(miniopt-core STATIC
   IR/Verify.cpp
   Passes/CallEffects.cpp
   Passes/CallGraph.cpp
+  Passes/ComparisonsToSwitch.cpp
   Passes/ExpandStrcmp.cpp
   Passes/GVN.cpp
   Passes/IndVarWiden.cpp

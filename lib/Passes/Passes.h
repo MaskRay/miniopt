@@ -468,6 +468,37 @@ public:
   bool run(Func &f);
 };
 
+// Merges a chain of branches on comparisons of a value with constants into a switch, which the code generator turns
+// into a range check, a test of bits or a tree of comparisons. It runs late, as the other passes learn from
+// comparisons.
+class ComparisonsToSwitch : Pass {
+  // Code for a switch with two cases is not better than two branches. The time is quadratic in the number of cases.
+  static constexpr uint32_t min_cases = 3, max_cases = 64;
+  struct Test {
+    OpId x = OpId::None;
+    // The ICmp or the Switch.
+    OpId op = OpId::None;
+    // The successor if `x` is not one of the constants.
+    uint32_t other = 0;
+  };
+  struct Case {
+    OpId constant;
+    Edge edge;
+  };
+
+  Vec<BlockId> chain;
+  Vec<Case> cases;
+
+  Test findTest(const Func &f, BlockId b) const;
+  bool hasOtherValues(const Func &f, Edge edge) const;
+  bool addCases(const Func &f, BlockId b, Test test);
+  bool visit(Func &f, BlockId b);
+
+public:
+  using Pass::Pass;
+  bool run(Func &f);
+};
+
 // Marks the calls that do not access the frame of the function: the code
 // generator may turn those before a return into jumps.
 class TailCalls : Pass {

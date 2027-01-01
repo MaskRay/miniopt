@@ -31,8 +31,8 @@ const char *const default_passes[] = {
     "lower-expect",   "inline",        "sroa",           "simplifycfg",        "tail-recursion",
     "loop-rotate",    "loop-unroll",   "sroa",           "instcombine",        "expand-strcmp",
     "jump-threading", "gvn",           "licm",           "register-promotion", "indvar-widen",
-    "simplifycfg",    "loop-deletion", "loop-vectorize", "simplifycfg",        "tail-calls",
-    "memory-records"};
+    "simplifycfg",    "loop-deletion", "loop-vectorize", "simplifycfg",        "comparisons-to-switch",
+    "tail-calls",     "memory-records"};
 
 static void check(const Func &f, const ModuleInfo &m, StringRef name, StringRef when) {
   std::string error = verify(f, m);
@@ -69,6 +69,7 @@ constexpr NamedPass all_passes[] = {
     {"inline", run<Inliner>},
     {"sroa", run<SROA>},
     {"simplifycfg", run<SimplifyCFG>},
+    {"comparisons-to-switch", run<ComparisonsToSwitch>},
     {"tail-calls", run<TailCalls>},
     {"tail-recursion", run<TailRecursion>},
     {"loop-rotate", run<LoopRotate>},
