@@ -1297,6 +1297,71 @@ define i1 @bools(i8 %0, i8 %1, i32 %2) {
   ret i1 %f
 }
 
+; The flags of the GEP go to the product. A difference in i32, and one of two other pointers, stay.
+; CHECK-LABEL: @pointer_difference
+; CHECK-NEXT:  %4 = shl nuw nsw i64 %1, 3
+; CHECK-NEXT:  call void @use64(i64 %4)
+; CHECK-NEXT:  call void @use64(i64 %1)
+; CHECK-NEXT:  %5 = sdiv i64 %4, 4
+; CHECK-NEXT:  call void @use64(i64 %5)
+; CHECK-NEXT:  %6 = mul i64 %1, 12
+; CHECK-NEXT:  call void @use64(i64 %6)
+; CHECK-NEXT:  %7 = sdiv exact i64 %6, 12
+; CHECK-NEXT:  call void @use64(i64 %7)
+; CHECK-NEXT:  %8 = mul nsw i64 %1, 12
+; CHECK-NEXT:  call void @use64(i64 %8)
+; CHECK-NEXT:  call void @use64(i64 %1)
+; CHECK-NEXT:  %9 = sdiv i64 %8, 6
+; CHECK-NEXT:  call void @use64(i64 %9)
+; CHECK-NEXT:  %10 = ptrtoint ptr %0 to i32
+; CHECK-NEXT:  %11 = getelementptr inbounds nuw [8 x i8], ptr %0, i64 %1
+; CHECK-NEXT:  %12 = ptrtoint ptr %11 to i32
+; CHECK-NEXT:  %13 = sub i32 %12, %10
+; CHECK-NEXT:  call void @use(i32 %13)
+; CHECK-NEXT:  %14 = getelementptr inbounds [8 x i8], ptr %0, i64 %1
+; CHECK-NEXT:  %15 = ptrtoaddr ptr %14 to i64
+; CHECK-NEXT:  %16 = ptrtoaddr ptr %2 to i64
+; CHECK-NEXT:  %17 = sub i64 %15, %16
+; CHECK-NEXT:  call void @use64(i64 %17)
+; CHECK-NEXT:  ret void
+define void @pointer_difference(ptr %0, i64 %1, ptr %2) {
+  %base = ptrtoaddr ptr %0 to i64
+  %a = getelementptr inbounds nuw i64, ptr %0, i64 %1
+  %a1 = ptrtoaddr ptr %a to i64
+  %a2 = sub i64 %a1, %base
+  call void @use64(i64 %a2)
+  %a3 = sdiv exact i64 %a2, 8
+  call void @use64(i64 %a3)
+  %a4 = sdiv i64 %a2, 4
+  call void @use64(i64 %a4)
+  %b = getelementptr [3 x i32], ptr %0, i64 %1
+  %b1 = ptrtoint ptr %b to i64
+  %b2 = sub i64 %b1, %base
+  call void @use64(i64 %b2)
+  %b3 = sdiv exact i64 %b2, 12
+  call void @use64(i64 %b3)
+  %c = getelementptr inbounds [3 x i32], ptr %0, i64 %1
+  %c1 = ptrtoint ptr %c to i64
+  %c2 = sub i64 %c1, %base
+  call void @use64(i64 %c2)
+  %c3 = sdiv i64 %c2, 12
+  call void @use64(i64 %c3)
+  %c4 = sdiv i64 %c2, 6
+  call void @use64(i64 %c4)
+  %d = ptrtoint ptr %0 to i32
+  %d1 = getelementptr inbounds nuw i64, ptr %0, i64 %1
+  %d2 = ptrtoint ptr %d1 to i32
+  %d3 = sub i32 %d2, %d
+  call void @use(i32 %d3)
+  %e = getelementptr inbounds i64, ptr %0, i64 %1
+  %e1 = ptrtoaddr ptr %e to i64
+  %e2 = ptrtoaddr ptr %2 to i64
+  %e3 = sub i64 %e1, %e2
+  call void @use64(i64 %e3)
+  ret void
+}
+declare void @use64(i64)
+
 ; CHECK-LABEL: @is_constant
 ; CHECK-NEXT:  %2 = call i1 @llvm.is.constant.i32(i32 %0)
 ; CHECK-NEXT:  call void @use1(i1 true)

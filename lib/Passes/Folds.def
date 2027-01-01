@@ -41,6 +41,8 @@ FOLD(SplitOffset)     // GEP X, Y + C -> GEP (GEP X, Y), C
 FOLD(NarrowArithmetic)    // trunc (zext X + zext Y) -> X + Y
 FOLD(NonNegative)         // X >>s C -> X >> C, the same for / and %
 FOLD(RemainderOfDivision) // X - X / Y * Y -> X % Y
+FOLD(PointerDifference)   // ptrtoaddr (GEP X, Y) - ptrtoaddr X -> Y * the size of an element
+FOLD(DivisionOfProduct)   // (X * C) / C -> X
 FOLD(UselessMask)         // X & C -> X if the bits of ~C are 0 in X
 FOLD(CompareBits)         // X < C -> false if no bits that may be set in X make it true
 FOLD(CompareShift)        // C1 << X < C2 -> false if it is for each X

@@ -268,6 +268,13 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
     return change(f, op, NonNegative, Opcode::LShr, def.flags & Exact, {x, y});
   if ((def.opc == Opcode::SDiv || def.opc == Opcode::SRem) && isNonNegative(f, y) && isNonNegative(f, x))
     return change(f, op, NonNegative, def.opc == Opcode::SDiv ? Opcode::UDiv : Opcode::URem, def.flags & Exact, {x, y});
+  auto address_of = [&](OpId v) {
+    return f[v].opc == Opcode::PtrToAddr || f[v].opc == Opcode::PtrToInt ? f.operand(v, 0) : OpId::None;
+  };
+  if (const OpId p = def.opc == Opcode::Sub ? address_of(x) : OpId::None;
+      p != OpId::None && f[p].opc == Opcode::GEP && f.operand(p, 0) == address_of(y) && f[f.operand(p, 1)].type == t)
+    return change(f, op, PointerDifference, Opcode::Mul, f[p].flags & (NUW | NSW),
+                  {f.operand(p, 1), getInt(f, t, f[p].extra)});
   if (def.opc == Opcode::Sub && f[y].opc == Opcode::Mul && f.hasOneUse(y))
     if (OpId d = f.operand(y, 0); (f[d].opc == Opcode::UDiv || f[d].opc == Opcode::SDiv) && f.hasOneUse(d) &&
                                   f.operand(d, 0) == x && f.operand(d, 1) == f.operand(y, 1))
@@ -354,6 +361,9 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
       return false;
     }
   }
+  if (def.opc == Opcode::SDiv && (inner.flags & NSW) &&
+      ((inner.opc == Opcode::Mul && c1 == c) || (inner.opc == Opcode::Shl && sc > 0 && c1 < bits && c == 1ull << c1)))
+    return replace(f, op, DivisionOfProduct, z);
   // Shifts to and fro clear bits.
   if (c != c1 || c >= bits)
     return false;
