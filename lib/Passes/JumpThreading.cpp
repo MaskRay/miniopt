@@ -26,8 +26,9 @@ OpId JumpThreading::readCopy(const Func &f, OpId v, BlockId p) const {
   // Searching the copies of a switch would be quadratic.
   for (uint32_t i = 0; t.num_blocks <= 3 && i != t.num_blocks - 1; ++i) {
     const BlockId s = f.succs(copy_blocks[t.first_block + i])[0];
-    // `s` had `b` as its only predecessor, and has the copy now.
-    if (uint32_t(s) < dt.number.size() && f.numPreds(s) == 2 && dt.dominates(dt.number[s], dt.number[p])) {
+    // `s` had `b` as its only predecessor, and has the copy now. If `s` is threaded, its own copies may lead to `p`.
+    if (uint32_t(s) < dt.number.size() && f.numPreds(s) == 2 && threaded_index[s] == none &&
+        dt.dominates(dt.number[s], dt.number[p])) {
       assert(live_out_index[v] != none);
       const OpId copy = values[t.first_value + i * t.num_live_outs + live_out_index[v]];
       return isConstant(f[copy].opc) ? copy : v;

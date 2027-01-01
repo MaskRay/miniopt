@@ -505,3 +505,32 @@ yes:
 no:
   ret i32 0
 }
+
+; %f is false in %d, but true in the copy of %d for %c, which also leads to %g.
+; CHECK-LABEL: @flag_below_threaded(
+; CHECK:         [[H:%.*]] = phi i1 [ %0, %{{.*}} ], [ true, %{{.*}} ]
+; CHECK-NEXT:    [[Z:%.*]] = zext i1 [[H]] to i32
+; CHECK-NEXT:    call void @use(i32 [[Z]])
+define void @flag_below_threaded(i1 %0) {
+  br i1 %0, label %b, label %a
+a:
+  br label %b
+b:
+  %f = phi i1 [ %0, %1 ], [ false, %a ]
+  br i1 %f, label %c, label %d
+c:
+  br label %d
+d:
+  br i1 %f, label %g, label %e
+e:
+  br label %g
+g:
+  %h = phi i1 [ %f, %d ], [ true, %e ]
+  br i1 %h, label %j, label %i
+i:
+  br label %j
+j:
+  %z = zext i1 %h to i32
+  call void @use(i32 %z)
+  ret void
+}
