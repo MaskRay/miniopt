@@ -664,6 +664,86 @@ b:
 
 ; Rarely reached: before the end of the program, and one way of 61 unless it is
 ; in a loop.
+; llvm.is.constant counts as false, and the blocks that only its true successor leads to cost nothing.
+; CHECK-LABEL: define void @is_constant(
+; CHECK-NOT:     @if_constant
+; CHECK:         call void @if_not_constant(i32 %0)
+; CHECK-NEXT:    call void @after_constant(i32 %0)
+; CHECK-NEXT:    ret void
+define void @is_constant(i32 %0) {
+  call void @if_constant(i32 %0)
+  call void @if_not_constant(i32 %0)
+  call void @after_constant(i32 %0)
+  ret void
+}
+declare i1 @llvm.is.constant.i32(i32)
+define void @if_constant(i32 %x) {
+  %c = call i1 @llvm.is.constant.i32(i32 %x)
+  br i1 %c, label %yes, label %end
+yes:
+  %d = icmp eq i32 %x, 1
+  br i1 %d, label %one, label %other
+one:
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  br label %join
+other:
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  br label %join
+join:
+  br label %end
+end:
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  ret void
+}
+define void @if_not_constant(i32 %x) {
+  %c = call i1 @llvm.is.constant.i32(i32 %x)
+  br i1 %c, label %end, label %no
+no:
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  br label %end
+end:
+  ret void
+}
+define void @after_constant(i32 %x) {
+  %c = call i1 @llvm.is.constant.i32(i32 %x)
+  br i1 %c, label %yes, label %end
+yes:
+  call void @use_int(i32 %x)
+  br label %end
+end:
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  call void @g()
+  ret void
+}
+
 ; CHECK-LABEL: define void @rare(
 ; CHECK:         call void @medium(i32 1)
 ; CHECK:         call void @medium(i32 2)

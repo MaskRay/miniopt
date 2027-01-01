@@ -1297,4 +1297,21 @@ define i1 @bools(i8 %0, i8 %1, i32 %2) {
   ret i1 %f
 }
 
+; CHECK-LABEL: @is_constant
+; CHECK-NEXT:  %2 = call i1 @llvm.is.constant.i32(i32 %0)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  call void @use1(i1 true)
+; CHECK-NEXT:  call void @use1(i1 %2)
+define void @is_constant(i32 %0) {
+  %a = call i1 @llvm.is.constant.i32(i32 5)
+  %b = call i1 @llvm.is.constant.f64(double 1.0)
+  %c = call i1 @llvm.is.constant.i32(i32 %0)
+  call void @use1(i1 %a)
+  call void @use1(i1 %b)
+  call void @use1(i1 %c)
+  ret void
+}
+declare i1 @llvm.is.constant.i32(i32)
+declare i1 @llvm.is.constant.f64(double)
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

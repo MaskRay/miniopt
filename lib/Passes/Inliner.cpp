@@ -184,6 +184,7 @@ void Inliner::summarize(Func &g) {
   sites.clear();
   costs_before.assign(temp, dt.rpo.size() + 1, 0);
   uint32_t num_ops = 0, num_vectors = 0;
+  worklist.clear();
   for (uint32_t i = 0; i != dt.rpo.size(); ++i) {
     BlockId b = dt.rpo[i];
     int &cost = costs_before[dt.enter[i] + 1];
@@ -200,6 +201,8 @@ void Inliner::summarize(Func &g) {
       if (!isCall(def.opc))
         continue;
       const CallInfo &info = m.calls[def.extra];
+      if (info.kind == Intrinsic::IsConstant)
+        worklist.push(temp, op);
       // A copy of one level of a recursion gains little, and hides the call.
       s.is_fixed |= info.is_pinned || calleeOf(g, m, op) == function;
       if (def.flags & CalleeIsFinal)
@@ -209,6 +212,11 @@ void Inliner::summarize(Func &g) {
   for (uint32_t i = 0; i != dt.rpo.size(); ++i)
     costs_before[i + 1] += costs_before[i];
   s.cost = costs_before.back();
+  // Like LLVM, count llvm.is.constant as false. It is true only if the argument is a constant after inlining.
+  for (OpId op : worklist)
+    for (UseRef u : g.uses(op))
+      if (g[u.user].opc == Opcode::CondBr)
+        s.cost -= 2 * inst_cost + costBelow(g, g.succs(g[u.user].block)[0]);
   s.sites.append(sites);
   s.bonus_percent = (s.blocks.size() == 1 ? 50 : 0) + (num_vectors <= num_ops / 10  ? 0
                                                        : num_vectors <= num_ops / 2 ? 75

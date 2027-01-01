@@ -1041,6 +1041,8 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
     i.kind = Intrinsic::ExpectWithProbability;
   else if (is_named("llvm.expect"))
     i.kind = Intrinsic::Expect;
+  else if (is_named("llvm.is.constant"))
+    i.kind = Intrinsic::IsConstant;
   for (auto [prefix, kind] : mem_intrinsics)
     if (is_named(prefix)) {
       // Those with a constant size or with atomic elements have names of their own.
