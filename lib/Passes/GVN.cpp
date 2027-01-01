@@ -413,6 +413,28 @@ void GVN::recordAccess(Func &f, OpId pointer, uint32_t block) {
   }
 }
 
+// Returns the only constant that phis and selects which depend on each other have from elsewhere, or None:
+// %p = phi [ 0, %entry ], [ %s, %latch ] and %s = select %c, 0, %p => 0
+static OpId findOnlyConstant(const Func &f, OpId phi) {
+  OpId found[8] = {phi}, c = OpId::None;
+  for (uint32_t i = 0, n = 1; i != n; ++i)
+    for (OpId v : f.operands(found[i]).subspan(f[found[i]].opc == Opcode::Select)) {
+      if (v == c)
+        continue;
+      const Opcode opc = f[v].opc;
+      if (isConstant(opc) ? c != OpId::None : opc != Opcode::Phi && opc != Opcode::Select)
+        return OpId::None;
+      if (isConstant(opc)) {
+        c = v;
+      } else if (std::find(found, found + n, v) == found + n) {
+        if (n == std::size(found))
+          return OpId::None;
+        found[n++] = v;
+      }
+    }
+  return c;
+}
+
 // `state`: the memory before `op`, then after it.
 bool GVN::visit(Func &f, OpId op, uint32_t &state) {
   const Op def = f[op];
@@ -422,6 +444,8 @@ bool GVN::visit(Func &f, OpId op, uint32_t &state) {
       f[f.operand(op, 1)].opc == Opcode::ConstNull && m.types[f[f.operand(op, 1)].type].kind == TypeKind::Ptr &&
       isAccessed(f, f.operand(op, 0), block))
     known = getInt(f, def.type, getPred(def) == Pred::NE);
+  if (known == OpId::None && def.opc == Opcode::Phi)
+    known = findOnlyConstant(f, op);
   if (known == OpId::None && def.opc == Opcode::ICmp)
     known = decide(f, op, block);
   if (known == OpId::None && def.opc == Opcode::ICmp && f[f.operand(op, 0)].opc == Opcode::Select)

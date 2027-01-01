@@ -1321,3 +1321,26 @@ b:
   call void @use1(i1 %z)
   ret void
 }
+
+; The phi and the select are 0 in each iteration. Those of the second pair are not.
+; CHECK-LABEL: @constant_in_loop(
+; CHECK:         [[P:%.*]] = phi i8 [ 0, %2 ], [ [[S:%.*]], %{{.*}} ]
+; CHECK-NOT:     phi
+; CHECK:         [[S]] = select i1 %1, i8 1, i8 [[P]]
+; CHECK:         call void @use8(i8 0)
+; CHECK-NEXT:    call void @use8(i8 [[S]])
+define void @constant_in_loop(i1 %0, i1 %1) {
+  br label %loop
+loop:
+  %p = phi i8 [ 0, %2 ], [ %s, %loop ]
+  %q = phi i8 [ 0, %2 ], [ %t, %loop ]
+  %r = select i1 %0, i8 0, i8 %p
+  %s = select i1 %1, i8 %r, i8 0
+  %t = select i1 %1, i8 1, i8 %q
+  call void @use8(i8 %s)
+  call void @use8(i8 %t)
+  br i1 %0, label %loop, label %exit
+exit:
+  ret void
+}
+declare void @use8(i8)
