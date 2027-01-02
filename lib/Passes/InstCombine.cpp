@@ -61,72 +61,6 @@ static OpId matchNot(const Func &f, const ModuleInfo &m, OpId v) {
   return f.operand(v, 0);
 }
 
-// The bits of `v`, an integer, that may be set.
-uint64_t InstCombine::possibleBits(const Func &f, OpId v, unsigned depth) const {
-  const Op &def = f[v];
-  const unsigned bits = width(f, v);
-  const uint64_t all = lowBits(bits);
-  if (def.opc == Opcode::ConstInt)
-    return f.constBits(v);
-  if (depth == max_depth)
-    return all;
-  auto of_operand = [&](uint32_t i) { return possibleBits(f, f.operand(v, i), depth + 1); };
-  auto shift = [&]() -> uint64_t {
-    OpId by = f.operand(v, 1);
-    return f[by].opc == Opcode::ConstInt && f.constBits(by) < bits ? f.constBits(by) : ~0ull;
-  };
-  switch (def.opc) {
-  case Opcode::ZExt:
-    return isInt(f[f.operand(v, 0)].type) ? of_operand(0) : all;
-  case Opcode::SExt:
-    return isInt(f[f.operand(v, 0)].type) ? signExtend(of_operand(0), width(f, f.operand(v, 0))) & all : all;
-  case Opcode::Trunc:
-    return isInt(f[f.operand(v, 0)].type) ? of_operand(0) & all : all;
-  case Opcode::And: {
-    uint64_t y = of_operand(1);
-    return y ? of_operand(0) & y : 0;
-  }
-  case Opcode::Or:
-  case Opcode::Xor:
-    return of_operand(0) | of_operand(1);
-  case Opcode::Select:
-    return of_operand(1) | of_operand(2);
-  case Opcode::Add: {
-    uint64_t x = of_operand(0), y = of_operand(1), either = x | y;
-    // One more bit for the carry.
-    return x & y ? lowBits(std::min<unsigned>(bits, std::bit_width(either) + 1)) & -(either & -either) : either;
-  }
-  case Opcode::Mul: {
-    uint64_t x = of_operand(0), y = of_operand(1);
-    return lowBits(std::min<unsigned>(bits, std::bit_width(x) + std::bit_width(y))) &
-           -((x & -x) << std::countr_zero(y | 1ull << 63));
-  }
-  case Opcode::UDiv:
-    return lowBits(std::bit_width(of_operand(0)));
-  case Opcode::URem:
-    return lowBits(std::min(std::bit_width(of_operand(0)), std::bit_width(of_operand(1))));
-  case Opcode::Shl:
-    if (uint64_t c = shift(); c != ~0ull)
-      return of_operand(0) << c & all;
-    return all;
-  case Opcode::LShr:
-    if (uint64_t c = shift(); c != ~0ull)
-      return of_operand(0) >> c;
-    return all;
-  case Opcode::AShr:
-    if (uint64_t c = shift(); c != ~0ull)
-      return uint64_t(signExtend(of_operand(0), bits) >> c) & all;
-    return all;
-  case Opcode::Call: {
-    // No object is larger than half of the address space.
-    const Intrinsic kind = m.calls[def.extra].kind;
-    return kind == Intrinsic::Strlen || kind == Intrinsic::Strnlen ? all >> 1 : all;
-  }
-  default:
-    return all;
-  }
-}
-
 // Returns whether the integer `v` is known to be non-negative. This is an induction over the iterations of loops: the
 // phis in `assumed` are taken to be non-negative.
 bool InstCombine::isNonNegative(const Func &f, OpId v, const Assumed *assumed, unsigned depth) const {
@@ -134,7 +68,7 @@ bool InstCombine::isNonNegative(const Func &f, OpId v, const Assumed *assumed, u
   for (const Assumed *a = assumed; a; a = a->next)
     if (a->phi == v)
       return true;
-  if (!(possibleBits(f, v, depth) >> (width(f, v) - 1) & 1))
+  if (!(possibleBits(f, m, v, depth) >> (width(f, v) - 1) & 1))
     return true;
   if (depth == max_depth)
     return false;
@@ -196,7 +130,7 @@ bool InstCombine::canNarrow(const Func &f, OpId v, unsigned bits, unsigned depth
     return shifts_less() && operand(0);
   case Opcode::LShr:
     // No bits come in from above.
-    return shifts_less() && operand(0) && !(possibleBits(f, f.operand(v, 0)) & ~lowBits(bits));
+    return shifts_less() && operand(0) && !(possibleBits(f, m, f.operand(v, 0)) & ~lowBits(bits));
   default:
     return false;
   }
@@ -333,7 +267,7 @@ bool InstCombine::foldBinary(Func &f, OpId op) {
   uint64_t c = f.constBits(y);
   int64_t sc = signExtend(c, bits);
   if (def.opc == Opcode::And) {
-    const uint64_t possible = possibleBits(f, x);
+    const uint64_t possible = possibleBits(f, m, x);
     if (!(possible & ~c))
       return replace(f, op, UselessMask, x);
     if (!(possible & c))
@@ -515,18 +449,10 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
     return replace(f, op, CompareSelect, if_true == if_false ? getInt(f, f[op].type, if_true) : cond);
   }
 
-  if (!isBinary(def.opc) && def.opc != Opcode::Call)
-    return false;
-  const uint64_t possible = possibleBits(f, x);
-  if (isEquality(p) && (c & ~possible))
-    return replace(f, op, CompareBits, getInt(f, f[op].type, p == Pred::NE));
-  // The result for 0 and for the largest value is that for all between.
-  if (const bool if_zero = evaluate(p, 0, c, bits);
-      !isEquality(p) && if_zero == evaluate(p, possible, c, bits) && !(isSigned(p) && signExtend(possible, bits) < 0))
-    return replace(f, op, CompareBits, getInt(f, f[op].type, if_zero));
-  if (isSigned(p) && sc >= 0 && signExtend(possible, bits) >= 0)
+  if (isSigned(p) && sc >= 0 && (isBinary(def.opc) || def.opc == Opcode::Call) &&
+      !(possibleBits(f, m, x) >> (bits - 1) & 1))
     return compare(CompareUnsigned, toUnsigned(p), x, c);
-  if (def.opc == Opcode::Call)
+  if (!isBinary(def.opc))
     return false;
   OpId a = f.operand(x, 0), b = f.operand(x, 1);
   bool has_const = f[b].opc == Opcode::ConstInt;
@@ -729,7 +655,7 @@ bool InstCombine::splitOffset(Func &f, OpId op) {
     return false;
   OpId x = f.operand(sum, 0);
   unsigned bits = width(f, sum);
-  uint64_t c = f.constBits(f.operand(sum, 1)), max = possibleBits(f, x);
+  uint64_t c = f.constBits(f.operand(sum, 1)), max = possibleBits(f, m, x);
   // If both parts go up, the address between them is in bounds as well.
   bool goes_up;
   if (ext.opc == Opcode::ZExt) {

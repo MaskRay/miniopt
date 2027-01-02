@@ -322,9 +322,6 @@ public:
 private:
   LoadSpeculation speculation{m, temp};
 
-  // How deep possibleBits() and canNarrow() look into operands.
-  static constexpr unsigned max_depth = 5;
-
   bool isInt(TypeId t) const { return m.types[t].kind == TypeKind::Int; }
   unsigned width(const Func &f, OpId v) const { return m.types[f[v].type].bits; }
   void eraseIfDead(Func &f, OpId v);
@@ -334,7 +331,6 @@ private:
               uint32_t extra = 0);
   OpId insertNot(Func &f, OpId before, OpId v);
 
-  uint64_t possibleBits(const Func &f, OpId v, unsigned depth = 0) const;
   struct Assumed {
     OpId phi;
     const Assumed *next;

@@ -1365,3 +1365,20 @@ define void @clamped(i64 %0, i32 %1) {
   call void @use1(i1 %e)
   ret void
 }
+
+; The load becomes a value whose sign bit is clear. No instcombine follows.
+; CHECK-LABEL: @forwarded_bits(
+; CHECK:         call void @use1(i1 true)
+; CHECK-NEXT:    [[A:%.*]] = icmp sgt i32 {{.*}}, 2
+; CHECK-NEXT:    call void @use1(i1 [[A]])
+define void @forwarded_bits(ptr %p, i32 %0) {
+  %a = and i32 %0, 12
+  %b = lshr i32 %a, 2
+  store i32 %b, ptr %p
+  %l = load i32, ptr %p
+  %c = icmp sgt i32 %l, -1
+  call void @use1(i1 %c)
+  %d = icmp sgt i32 %l, 2
+  call void @use1(i1 %d)
+  ret void
+}

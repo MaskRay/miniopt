@@ -50,6 +50,11 @@ std::span<const uint8_t> constantData(const Func &f, const ModuleInfo &m, OpId p
 // Returns the length of the constant string at `ptr`, or nullopt.
 std::optional<uint64_t> stringLength(const Func &f, const ModuleInfo &m, OpId ptr);
 
+// How deep possibleBits() and similar functions look into operands.
+constexpr unsigned max_depth = 5;
+// The bits of `v`, an integer, that may be set.
+uint64_t possibleBits(const Func &f, const ModuleInfo &m, OpId v, unsigned depth = 0);
+
 // An existing value or a constant that equals the result of `op`, or None.
 // The operands of `op` are not replaced by other values already.
 OpId simplify(Func &f, const ModuleInfo &m, OpId op);

@@ -346,6 +346,73 @@ uint64_t Simplifier::objectSize(OpId v) const {
   return def.opc == Opcode::ConstSymbol ? m.symbols[def.extra].size : 0;
 }
 
+uint64_t possibleBits(const Func &f, const ModuleInfo &m, OpId v, unsigned depth) {
+  auto is_int = [&](OpId x) { return m.types[f[x].type].kind == TypeKind::Int; };
+  auto width = [&](OpId x) { return m.types[f[x].type].bits; };
+  const Op &def = f[v];
+  const unsigned bits = width(v);
+  const uint64_t all = lowBits(bits);
+  if (def.opc == Opcode::ConstInt)
+    return f.constBits(v);
+  if (depth == max_depth)
+    return all;
+  auto of_operand = [&](uint32_t i) { return possibleBits(f, m, f.operand(v, i), depth + 1); };
+  auto shift = [&]() -> uint64_t {
+    OpId by = f.operand(v, 1);
+    return f[by].opc == Opcode::ConstInt && f.constBits(by) < bits ? f.constBits(by) : ~0ull;
+  };
+  switch (def.opc) {
+  case Opcode::ZExt:
+    return is_int(f.operand(v, 0)) ? of_operand(0) : all;
+  case Opcode::SExt:
+    return is_int(f.operand(v, 0)) ? signExtend(of_operand(0), width(f.operand(v, 0))) & all : all;
+  case Opcode::Trunc:
+    return is_int(f.operand(v, 0)) ? of_operand(0) & all : all;
+  case Opcode::And: {
+    uint64_t y = of_operand(1);
+    return y ? of_operand(0) & y : 0;
+  }
+  case Opcode::Or:
+  case Opcode::Xor:
+    return of_operand(0) | of_operand(1);
+  case Opcode::Select:
+    return of_operand(1) | of_operand(2);
+  case Opcode::Add: {
+    uint64_t x = of_operand(0), y = of_operand(1), either = x | y;
+    // One more bit for the carry.
+    return x & y ? lowBits(std::min<unsigned>(bits, std::bit_width(either) + 1)) & -(either & -either) : either;
+  }
+  case Opcode::Mul: {
+    uint64_t x = of_operand(0), y = of_operand(1);
+    return lowBits(std::min<unsigned>(bits, std::bit_width(x) + std::bit_width(y))) &
+           -((x & -x) << std::countr_zero(y | 1ull << 63));
+  }
+  case Opcode::UDiv:
+    return lowBits(std::bit_width(of_operand(0)));
+  case Opcode::URem:
+    return lowBits(std::min(std::bit_width(of_operand(0)), std::bit_width(of_operand(1))));
+  case Opcode::Shl:
+    if (uint64_t c = shift(); c != ~0ull)
+      return of_operand(0) << c & all;
+    return all;
+  case Opcode::LShr:
+    if (uint64_t c = shift(); c != ~0ull)
+      return of_operand(0) >> c;
+    return all;
+  case Opcode::AShr:
+    if (uint64_t c = shift(); c != ~0ull)
+      return uint64_t(signExtend(of_operand(0), bits) >> c) & all;
+    return all;
+  case Opcode::Call: {
+    // No object is larger than half of the address space.
+    const Intrinsic kind = m.calls[def.extra].kind;
+    return kind == Intrinsic::Strlen || kind == Intrinsic::Strnlen ? all >> 1 : all;
+  }
+  default:
+    return all;
+  }
+}
+
 OpId Simplifier::simplifyICmp(OpId op) {
   const Op def = f[op];
   Pred p = getPred(def);
@@ -401,10 +468,13 @@ OpId Simplifier::simplifyICmp(OpId op) {
   // All values or none.
   if (!ValueRange(p, c, bits).size)
     return getInt(t, evaluate(p, 0, c, bits));
-  // All values of the zext are less.
-  if (f[x].opc == Opcode::ZExt && isInteger(f.operand(x, 0)) && !isSigned(p) &&
-      c > lowBits(m.types[f[f.operand(x, 0)].type].bits))
-    return getInt(t, evaluate(p, 0, c, bits));
+  const uint64_t possible = possibleBits(f, m, x);
+  if (isEquality(p))
+    return c & ~possible ? getInt(t, p == Pred::NE) : OpId::None;
+  // The result for 0 and for the largest value is that for all between.
+  if (const bool if_zero = evaluate(p, 0, c, bits);
+      if_zero == evaluate(p, possible, c, bits) && !(isSigned(p) && possible >> (bits - 1) & 1))
+    return getInt(t, if_zero);
   return OpId::None;
 }
 

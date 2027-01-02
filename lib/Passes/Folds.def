@@ -46,7 +46,6 @@ FOLD(PointerDifference)   // ptrtoaddr (GEP X, Y) - ptrtoaddr X -> Y * the size 
 FOLD(DivisionOfProduct)   // (X * C) / C -> X
 FOLD(UselessMask)         // X & C -> X if the bits of ~C are 0 in X
 FOLD(CompareUnsigned)     // X <s C -> X <u C if neither is negative
-FOLD(CompareBits)         // X < C -> false if no bits that may be set in X make it true
 FOLD(CompareShift)        // C1 << X < C2 -> false if it is for each X
 FOLD(CompareShifted)      // X >> C < D -> X < D << C
 FOLD(CompareMasked)       // (X >> C & D) == 0 -> (X & D << C) == 0
