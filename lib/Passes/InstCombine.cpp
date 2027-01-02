@@ -519,6 +519,8 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
   if (const bool if_zero = evaluate(p, 0, c, bits);
       !isEquality(p) && if_zero == evaluate(p, possible, c, bits) && !(isSigned(p) && signExtend(possible, bits) < 0))
     return replace(f, op, CompareBits, getInt(f, f[op].type, if_zero));
+  if (isSigned(p) && sc >= 0 && signExtend(possible, bits) >= 0)
+    return compare(CompareUnsigned, toUnsigned(p), x, c);
   OpId a = f.operand(x, 0), b = f.operand(x, 1);
   bool has_const = f[b].opc == Opcode::ConstInt;
   uint64_t d = has_const ? f.constBits(b) : 0;

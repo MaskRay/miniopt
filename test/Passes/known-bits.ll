@@ -582,7 +582,8 @@ define i1 @multiple_of_6(i32 %0) {
   ret i1 %c
 }
 
-; Comparisons of [0, 31] with constants outside it are known, the next two are not. If the sign bit may be set, only an unsigned one is.
+; Comparisons of [0, 31] with constants outside it are known, the next two are not and become unsigned. If the sign bit
+; may be set, only an unsigned one is known, and a signed one stays.
 ; CHECK-LABEL: @compare_range(
 ; CHECK-NEXT:    [[A:%.*]] = and i32 %0, 31
 ; CHECK-NEXT:    store volatile i1 false, ptr %1
@@ -592,7 +593,7 @@ define i1 @multiple_of_6(i32 %0) {
 ; CHECK-NEXT:    store volatile i1 true, ptr %1
 ; CHECK-NEXT:    [[B:%.*]] = icmp ugt i32 [[A]], 30
 ; CHECK-NEXT:    store volatile i1 [[B]], ptr %1
-; CHECK-NEXT:    [[C:%.*]] = icmp slt i32 [[A]], 31
+; CHECK-NEXT:    [[C:%.*]] = icmp ult i32 [[A]], 31
 ; CHECK-NEXT:    store volatile i1 [[C]], ptr %1
 ; CHECK-NEXT:    [[D:%.*]] = and i32 %0, -2147483617
 ; CHECK-NEXT:    [[E:%.*]] = icmp slt i32 [[D]], 32
