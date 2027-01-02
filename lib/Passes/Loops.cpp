@@ -21,7 +21,7 @@ void LoopInfo::require(Func &f, DomTree &tree) {
     add_preds(h);
     if (worklist.empty())
       continue;
-    uint32_t loop = loops.push({h, none});
+    uint32_t loop = loops.push({h, none, h + 1});
     while (!worklist.empty()) {
       uint32_t n = worklist.pop(), k = loop_of[n];
       if (k == none) {
@@ -39,6 +39,13 @@ void LoopInfo::require(Func &f, DomTree &tree) {
     }
     loop_of[h] = loop;
   }
+  for (uint32_t i = 0; i != loop_of.size(); ++i)
+    if (loop_of[i] != none)
+      loops[loop_of[i]].end = i + 1;
+  // An inner loop comes before the outer one.
+  for (const Loop &x : loops)
+    if (x.parent != none)
+      loops[x.parent].end = std::max(loops[x.parent].end, x.end);
 }
 
 BlockId LoopInfo::getPreheader(uint32_t loop, const Func &f) const {
@@ -144,7 +151,7 @@ bool findCounter(const Func &f, const ModuleInfo &m, BlockId header, BlockId lat
 void insertExits(Func &f, const DomTree &dt, const LoopInfo &li, uint32_t loop, Vec<BlockId> &exits) {
   auto in_loop = [&](BlockId b) { return li.contains(loop, b); };
   exits.clear();
-  for (uint32_t i = li.loops[loop].header; i != dt.rpo.size(); ++i) {
+  for (uint32_t i = li.loops[loop].header; i != li.loops[loop].end; ++i) {
     if (!li.contains(loop, i))
       continue;
     for (uint32_t j = 0; j != f.numSuccs(dt.rpo[i]); ++j) {

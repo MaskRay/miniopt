@@ -13,6 +13,8 @@ public:
   static constexpr uint32_t none = ~0u;
   struct Loop {
     uint32_t header, parent;
+    // 1 more than the last block, which may be in an inner loop.
+    uint32_t end;
   };
   OwnedVec<Loop> loops;
   // The innermost loop of a block.

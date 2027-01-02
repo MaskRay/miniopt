@@ -23,7 +23,7 @@ bool LoopDeletion::isDead(const Func &f, uint32_t loop) {
   auto is_inside = [&](BlockId b) { return li.contains(loop, b); };
   body.clear();
   exit = BlockId::None;
-  for (uint32_t i = li.loops[loop].header; i != dt.rpo.size(); ++i) {
+  for (uint32_t i = li.loops[loop].header; i != li.loops[loop].end; ++i) {
     BlockId b = dt.rpo[i];
     if (!li.contains(loop, i) || f.first(b) == OpId::None)
       continue;

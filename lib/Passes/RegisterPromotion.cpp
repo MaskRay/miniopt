@@ -183,7 +183,7 @@ bool RegisterPromotion::visit(Func &f, uint32_t loop) {
     return false;
   bool may_stop = false, has_exit = false;
   accesses.clear();
-  for (uint32_t i = li.loops[loop].header; i != dt.rpo.size(); ++i) {
+  for (uint32_t i = li.loops[loop].header; i != li.loops[loop].end; ++i) {
     if (!li.contains(loop, i))
       continue;
     BlockId b = dt.rpo[i];

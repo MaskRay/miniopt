@@ -45,7 +45,7 @@ bool LoopUnroll::collect(const Func &f, uint32_t loop) {
   size = 0;
   bool has_test = false;
   unsigned budget = 32;
-  for (uint32_t i = li.loops[loop].header; i != dt.rpo.size(); ++i) {
+  for (uint32_t i = li.loops[loop].header; i != li.loops[loop].end; ++i) {
     if (!li.contains(loop, i))
       continue;
     body.push(temp, i);
