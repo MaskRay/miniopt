@@ -586,9 +586,6 @@ struct InlineSummary {
     float frequency;
     // The calls that were inlined to get a copied call.
     uint32_t history;
-    // Whether the functions among the arguments are finished before the function that has the call. In a summary:
-    // whether no argument is a function.
-    bool args_are_final;
   };
   // It has something that cannot be copied.
   bool is_fixed = false;
@@ -745,7 +742,6 @@ class Inliner : Pass {
   InlineSummary::Saving savingOf(const Func &f, OpId arg);
   bool evaluate(const Func &f, OpId call, const Func &g, const InlineSummary &s, int cost, int limit,
                 bool decides_branches = true);
-  template <class Fn> bool allArguments(const Func &f, OpId call, Fn is_final) const;
   bool isWorthwhile(const Func &f, const Site &site, uint32_t callee, const InlineSummary &s);
 
   void findLivePreds(const Func &g, BlockId b);

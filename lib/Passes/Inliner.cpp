@@ -174,15 +174,6 @@ InlineSummary::Saving Inliner::savingOf(const Func &f, OpId arg) {
   return s;
 }
 
-// Returns whether `is_final` is true for each function that `call` passes.
-template <class Fn> bool Inliner::allArguments(const Func &f, OpId call, Fn is_final) const {
-  OperandRange operands = f.operands(call);
-  return std::ranges::all_of(operands.first(operands.size() - 1), [&](OpId v) {
-    const uint32_t function = f[v].opc == Opcode::ConstSymbol ? m.symbols[f[v].extra].function : none;
-    return function == none || is_final(function);
-  });
-}
-
 void Inliner::summarize(Func &g) {
   const uint32_t function = graph.indexOf(g);
   if (!m.functions[function].num_calls || m.functions[function].no_inline)
@@ -218,7 +209,7 @@ void Inliner::summarize(Func &g) {
       // A copy of one level of a recursion gains little, and hides the call.
       s.is_fixed |= info.is_pinned || calleeOf(g, m, op) == function;
       if (def.flags & CalleeIsFinal || g[g.operands(op).back()].opc == Opcode::Arg)
-        sites.push(temp, {op, frequency[i], none, allArguments(g, op, [](uint32_t) { return false; })});
+        sites.push(temp, {op, frequency[i], none});
     }
   }
   for (uint32_t i = 0; i != dt.rpo.size(); ++i)
@@ -682,7 +673,7 @@ bool Inliner::run(Func &f) {
       if (uint32_t callee = isCall(f[op].opc) ? calleeOf(f, m, op) : none;
           callee != none && graph.position[callee] < graph.position[caller]) {
         f[op].flags |= CalleeIsFinal;
-        sites.push(temp, {op, frequency[i], none, allArguments(f, op, is_final)});
+        sites.push(temp, {op, frequency[i], none});
       }
 
   bool changed = false;
@@ -722,11 +713,11 @@ bool Inliner::run(Func &f) {
         continue;
       // A call of a parameter that is now one of a function.
       if (!(f[copy].flags & CalleeIsFinal)) {
-        if (!site.args_are_final || calleeOf(f, m, copy) == none)
+        if (const uint32_t function = calleeOf(f, m, copy); function == none || !is_final(function))
           continue;
         f[copy].flags |= CalleeIsFinal;
       }
-      sites.push(temp, {copy, site.frequency * inner.frequency, history, site.args_are_final && inner.args_are_final});
+      sites.push(temp, {copy, site.frequency * inner.frequency, history});
     }
   }
   if (changed)
