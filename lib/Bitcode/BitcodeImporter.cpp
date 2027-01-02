@@ -995,8 +995,6 @@ static unsigned toBinaryFlags(Opcode opc, uint64_t flags) {
   case Opcode::LShr:
   case Opcode::AShr:
     return flags & 1 ? Exact : 0;
-  case Opcode::Or:
-    return flags & 1 ? Disjoint : 0;
   default:
     return opc >= Opcode::FAdd ? toFMF(flags) : 0;
   }
@@ -1146,7 +1144,11 @@ OpId BitcodeImporter::createOp(uint32_t n, BlockId at) {
     Opcode opc = toBinary(f[2], isFPType(t.code == Vector ? b.types[b.fieldsOf(t)[1]].code : t.code));
     if (opc == Opcode::Dead)
       return fail("opcode"), id;
-    id = create(opc, i, at, toBinaryFlags(opc, f[3]));
+    // or disjoint x, y => add nuw nsw x, y
+    if (opc == Opcode::Or && f[3] & 1)
+      id = create(Opcode::Add, i, at, NUW | NSW);
+    else
+      id = create(opc, i, at, toBinaryFlags(opc, f[3]));
     break;
   }
   case InstCast: {

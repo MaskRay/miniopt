@@ -31,6 +31,19 @@ define ptr @zero(ptr %0) {
   ret ptr %2
 }
 
+; or disjoint x, y => add nuw nsw x, y
+; CHECK-LABEL: @or_disjoint
+; CHECK-NEXT: [[A:%.*]] = and i32 %0, -8
+; CHECK-NEXT: [[B:%.*]] = add nuw nsw i32 [[A]], 3
+; CHECK-NEXT: [[C:%.*]] = or i32 [[B]], %0
+; CHECK-NEXT: ret i32 [[C]]
+define i32 @or_disjoint(i32 %0) {
+  %a = and i32 %0, -8
+  %b = or disjoint i32 %a, 3
+  %c = or i32 %b, %0
+  ret i32 %c
+}
+
 ; The offsets do not fit in one 64-bit integer.
 ; CHECK-LABEL: @overflow
 ; CHECK-NEXT: [[A:%.*]] = getelementptr i8, ptr %0, i64 9223372036854775807

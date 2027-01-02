@@ -263,10 +263,6 @@ bool LoopVectorize::addToAddress(const Func &f, OpId v, uint64_t factor, Access 
         return addToAddress(f, i->start, factor, a, depth - 1);
       }
       break;
-    case Opcode::Or:
-      if (!(def.flags & Disjoint))
-        break;
-      [[fallthrough]];
     case Opcode::Add:
       return addToAddress(f, f.operand(v, 0), factor, a, depth - 1) &&
              addToAddress(f, f.operand(v, 1), factor, a, depth - 1);

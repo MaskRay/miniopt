@@ -42,8 +42,7 @@ enum : unsigned {
   NUW = 1 << 0,
   NSW = 1 << 1,
   Exact = 1 << 2,
-  Disjoint = 1 << 3,
-  InBounds = 1 << 4,
+  InBounds = 1 << 3,
   // ICmp
   SameSign = 1 << 0,
   // Floating-point operators: seven fast-math flags.

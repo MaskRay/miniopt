@@ -1057,7 +1057,7 @@ void BitcodeExporter::writeInst(BitWriter &out, OpId op, BlockId at) {
     bool is_long = pushTyped(operands[0]);
     push(operands[1]);
     fields.push(binaryCode(def.opc));
-    bool has_flags = push_flags(def.opc >= Opcode::FAdd ? fmf : def.flags & (Exact | Disjoint) ? 1 : wrap);
+    bool has_flags = push_flags(def.opc >= Opcode::FAdd ? fmf : def.flags & Exact ? 1 : wrap);
     return write(InstBinop, is_long, has_flags ? AbbrevBinopFlags : AbbrevBinop);
   }
   if (isCast(def.opc)) {

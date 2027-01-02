@@ -26,7 +26,7 @@ define i32 @integer(i32 %a, i32 %b) {
   %9 = lshr exact i32 %8, 3
   %10 = ashr i32 %9, 3
   %11 = and i32 %10, 255
-  %12 = or disjoint i32 %11, 256
+  %12 = or i32 %11, 256
   %13 = xor i32 %12, poison
   %14 = freeze i32 %13
   %15 = icmp samesign ult i32 %14, poison

@@ -791,7 +791,7 @@ static bool isNeverPoison(const Func &f, const ModuleInfo &m, OpId v, unsigned d
   case Opcode::And:
   case Opcode::Or:
   case Opcode::Xor:
-    return !(def.flags & (NUW | NSW | Exact | Disjoint)) && is_known(0) && is_known(1);
+    return !(def.flags & (NUW | NSW | Exact)) && is_known(0) && is_known(1);
   case Opcode::ZExt:
   case Opcode::SExt:
   case Opcode::Trunc:
