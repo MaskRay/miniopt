@@ -46,6 +46,7 @@ enum : unsigned {
   // ICmp
   SameSign = 1 << 0,
   // Floating-point operators: seven fast-math flags.
+  Contract = 1 << 5,
   FMFMask = (1 << 7) - 1,
   // ZExt, UIToFP
   NNeg = 1 << 7,

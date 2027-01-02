@@ -822,7 +822,9 @@ void LoopVectorize::widen(Func &f, uint32_t i) {
       v = emit(f, vector_body, Opcode::And, v, f.getConst(Opcode::ConstSplat, ints, lowBits(bits - 1)));
       v = emit(f, vector_body, Opcode::BitCast, type, 0, {v});
     } else if (def.opc == Opcode::Call) {
-      v = emit(f, vector_body, Opcode::FAdd, emit(f, vector_body, Opcode::FMul, operands[0], operands[1]), operands[2]);
+      // A code generator may fuse them, as for the call.
+      const OpId product = emit(f, vector_body, Opcode::FMul, type, Contract, {operands[0], operands[1]});
+      v = emit(f, vector_body, Opcode::FAdd, type, Contract, {product, operands[2]});
     } else {
       const unsigned flags = is_reduced[i] && m.types[def.type].kind == TypeKind::Int ? 0 : def.flags;
       v = append(f, vector_body, def.opc, type, flags, {operands, count}, def.extra);

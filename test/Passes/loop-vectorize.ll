@@ -124,10 +124,10 @@ exit:
 ; CHECK-NEXT:   %[[V23:.*]] = load <2 x double>, ptr %[[V22]], align 8
 ; CHECK-NEXT:   %[[V24:.*]] = getelementptr inbounds [8 x i8], ptr %[[V22]], i64 2
 ; CHECK-NEXT:   %[[V25:.*]] = load <2 x double>, ptr %[[V24]], align 8
-; CHECK-NEXT:   %[[V26:.*]] = fmul <2 x double> %[[V23]], splat (double 3.000000e+00)
-; CHECK-NEXT:   %[[V27:.*]] = fadd <2 x double> %[[V26]], splat (double 1.000000e+00)
-; CHECK-NEXT:   %[[V28:.*]] = fmul <2 x double> %[[V25]], splat (double 3.000000e+00)
-; CHECK-NEXT:   %[[V29:.*]] = fadd <2 x double> %[[V28]], splat (double 1.000000e+00)
+; CHECK-NEXT:   %[[V26:.*]] = fmul contract <2 x double> %[[V23]], splat (double 3.000000e+00)
+; CHECK-NEXT:   %[[V27:.*]] = fadd contract <2 x double> %[[V26]], splat (double 1.000000e+00)
+; CHECK-NEXT:   %[[V28:.*]] = fmul contract <2 x double> %[[V25]], splat (double 3.000000e+00)
+; CHECK-NEXT:   %[[V29:.*]] = fadd contract <2 x double> %[[V28]], splat (double 1.000000e+00)
 ; CHECK-NEXT:   %[[V30:.*]] = getelementptr inbounds [8 x i8], ptr %1, i64 %[[V19]]
 ; CHECK-NEXT:   store <2 x double> %[[V27]], ptr %[[V30]], align 8
 ; CHECK-NEXT:   %[[V31:.*]] = getelementptr inbounds [8 x i8], ptr %[[V30]], i64 2
