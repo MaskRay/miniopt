@@ -28,6 +28,43 @@ void SROA::addSlice(OpId op, OpId ptr, uint64_t size, bool is_struct) {
     addSlice({p.alloca, p.offset, uint32_t(p.offset + size), op}, is_struct);
 }
 
+// `memset` with a constant writes to `slot`. If nothing else does, a copy from the slot is a memset, too:
+// memset(slot, 0, n); memcpy(p, slot, n) => memset(p, 0, n)
+// Other bytes of the slot, and all before the memset, are undefined.
+bool SROA::forwardMemset(Func &f, OpId slot, OpId memset) {
+  Vec<OpId> addresses, copies;
+  addresses.push(temp, slot);
+  while (!addresses.empty())
+    for (UseRef u : f.uses(addresses.pop())) {
+      const Op &def = f[u.user];
+      if (def.opc == Opcode::GEP) {
+        addresses.push(temp, u.user);
+      } else if (def.opc == Opcode::Call) {
+        const CallInfo &info = m.calls[def.extra];
+        if (isLifetimeMarker(info.kind) || u.user == memset)
+          continue;
+        if (isMemIntrinsic(info.kind) && u.n == 1 && !f.constBits(f.operand(u.user, 3)))
+          copies.push(temp, u.user);
+        else if (info.writes || info.mayCapture(u.n))
+          return false;
+      } else if (def.opc != Opcode::Load || def.flags & Volatile) {
+        return false;
+      }
+    }
+  const OpId callee = f.operand(memset, 4), byte = f.operand(memset, 1), is_volatile = f.operand(memset, 3);
+  bool changed = false;
+  for (OpId op : copies) {
+    const OpId to = f.operand(op, 0), length = f.operand(op, 2);
+    if (f[to].type != f[slot].type || f[length].type != f[f.operand(memset, 2)].type)
+      continue;
+    const uint32_t extra = m.getMemIntrinsic(Intrinsic::Memset, m.calls[f[op].extra].dst_align, 0);
+    f.change(op, Opcode::Call, 0, {{to, byte, length, is_volatile, callee}}, extra);
+    f.attachments[op].meta = 0;
+    changed = true;
+  }
+  return changed;
+}
+
 // If the only write to `slot` copies a constant of at least its size, whoever
 // reads the slot can read the constant.
 bool SROA::replaceByConstant(Func &f, OpId slot) {
@@ -39,14 +76,19 @@ bool SROA::replaceByConstant(Func &f, OpId slot) {
     Intrinsic k = m.calls[def.extra].kind;
     return k == Intrinsic::Strcpy || (isMemIntrinsic(k) && !f.constBits(f.operand(u.user, 3)));
   };
-  OpId source = OpId::None;
+  OpId write = OpId::None;
   for (UseRef u : f.uses(slot))
     if (is_copy(u)) {
-      if (source != OpId::None)
+      if (write != OpId::None)
         return false;
-      source = f.operand(u.user, 1);
+      write = u.user;
     }
-  if (source == OpId::None || f[source].opc != Opcode::ConstSymbol)
+  if (write == OpId::None)
+    return false;
+  const OpId source = f.operand(write, 1);
+  if (f[source].opc == Opcode::ConstInt)
+    return forwardMemset(f, slot, write);
+  if (f[source].opc != Opcode::ConstSymbol)
     return false;
   const SymbolInfo &symbol = m.symbols[f[source].extra];
   const uint64_t offset = f.symbolOffset(source), size = m.types[TypeId(f[slot].extra)].size;

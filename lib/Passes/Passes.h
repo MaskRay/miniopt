@@ -177,6 +177,7 @@ class SROA : Pass {
   void rewriteElement(Func &f, const Slice &s, const Partition &p);
   bool split(Func &f, uint32_t a, std::span<const Slice> s);
   bool replaceByConstant(Func &f, OpId slot);
+  bool forwardMemset(Func &f, OpId slot, OpId memset);
   bool splitAll(Func &f, bool &again);
 
 public:

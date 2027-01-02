@@ -673,3 +673,58 @@ define i48 @three_bytes(i48 %0, i24 %1) {
   %v = load i48, ptr %x
   ret i48 %v
 }
+
+; The copies are memsets, also of a part. The slot is gone.
+; CHECK-LABEL: @copies_of_memset(
+; CHECK-NEXT:    call void @llvm.memset.p0.i64(ptr align 8 %0, i8 7, i64 200, i1 false)
+; CHECK-NEXT:    call void @llvm.memset.p0.i64(ptr align 1 %1, i8 7, i64 %2, i1 false)
+; CHECK-NEXT:    ret void
+define void @copies_of_memset(ptr %0, ptr %1, i64 %2) {
+  %a = alloca [200 x i8], align 8
+  call void @llvm.lifetime.start.p0(ptr %a)
+  call void @llvm.memset.p0.i64(ptr align 8 %a, i8 7, i64 200, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr align 8 %0, ptr align 8 %a, i64 200, i1 false)
+  %b = getelementptr i8, ptr %a, i64 100
+  call void @llvm.memmove.p0.p0.i64(ptr align 1 %1, ptr align 4 %b, i64 %2, i1 false)
+  call void @llvm.lifetime.end.p0(ptr %a)
+  ret void
+}
+
+; Another write, a callee that writes, one that keeps the address, a copy within the slot, a volatile copy, a byte that is
+; not constant.
+; CHECK-LABEL: @no_copies_of_memset(
+; CHECK-COUNT-6: call void @llvm.memcpy
+; CHECK:         ret void
+define void @no_copies_of_memset(ptr %0, i8 %1, i64 %2) {
+  %a = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %a, i8 0, i64 200, i1 false)
+  %a1 = getelementptr i8, ptr %a, i64 %2
+  store i8 1, ptr %a1
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %a, i64 200, i1 false)
+  %b = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %b, i8 0, i64 200, i1 false)
+  call void @writes(ptr %b)
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %b, i64 200, i1 false)
+  %c = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %c, i8 0, i64 200, i1 false)
+  call void @keeps(ptr %c)
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %c, i64 200, i1 false)
+  %d = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %d, i8 0, i64 100, i1 false)
+  %d1 = getelementptr i8, ptr %d, i64 %2
+  call void @llvm.memcpy.p0.p0.i64(ptr %d1, ptr %0, i64 10, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %d, i64 200, i1 false)
+  %e = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %e, i8 %1, i64 200, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %e, i64 200, i1 false)
+  ret void
+}
+; CHECK-LABEL: @volatile_copy_of_memset(
+; CHECK:         call void @llvm.memcpy.p0.p0.i64(ptr %0, {{.*}}, i1 true)
+define void @volatile_copy_of_memset(ptr %0) {
+  %a = alloca [200 x i8]
+  call void @llvm.memset.p0.i64(ptr %a, i8 0, i64 200, i1 false)
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %a, i64 200, i1 true)
+  ret void
+}
+declare void @llvm.lifetime.end.p0(ptr)
