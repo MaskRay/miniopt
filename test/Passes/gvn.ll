@@ -1410,3 +1410,26 @@ m1:
   call void @use1(i1 %d)
   ret void
 }
+
+; Only a block that one case leads to knows the value.
+; CHECK-LABEL: @case_value(
+; CHECK:         call void @use8(i8 %0)
+; CHECK:         call void @use8(i8 7)
+; CHECK:         call void @use8(i8 %0)
+; CHECK-NEXT:    ret void
+define void @case_value(i8 %0) {
+  switch i8 %0, label %d [
+    i8 1, label %two
+    i8 2, label %two
+    i8 7, label %one
+  ]
+two:
+  call void @use8(i8 %0)
+  ret void
+one:
+  call void @use8(i8 %0)
+  ret void
+d:
+  call void @use8(i8 %0)
+  ret void
+}

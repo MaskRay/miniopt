@@ -539,9 +539,15 @@ bool GVN::run(Func &f) {
     uint32_t state = mssa.stateAt(n);
     for (OpId op : f.ops(b))
       changed |= visit(f, op, state);
-    if (f[f.last(b)].opc == Opcode::CondBr && f.succs(b)[0] != f.succs(b)[1])
+    const OpId t = f.last(b);
+    if (f[t].opc == Opcode::CondBr && f.succs(b)[0] != f.succs(b)[1])
       for (uint32_t i = 0; i != 2; ++i)
-        changed |= propagateEquality(f, {b, f.succs(b)[i]}, f.operand(f.last(b), 0), !i);
+        changed |= propagateEquality(f, {b, f.succs(b)[i]}, f.operand(t, 0), !i);
+    // The condition is a constant behind a case that is the only way to its block.
+    if (f[t].opc == Opcode::Switch && !isConstant(f[f.operand(t, 0)].opc))
+      for (uint32_t i = 1; i != f.numSuccs(b) && !f.hasOneUse(f.operand(t, 0)); ++i)
+        if (const BlockId to = f.succs(b)[i]; f.numPreds(to) == 1)
+          changed |= replaceBelow(f, {b, to}, f.operand(t, 0), f.operand(t, i));
   }
   if (!loop_loads.empty())
     merged.assign(temp, f.numOps(), OpId::None);
