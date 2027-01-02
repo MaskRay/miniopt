@@ -233,6 +233,31 @@ bool LoopVectorize::findOrdered(const Func &f, Reduction &r) {
   return feedsOnlyPhi(f, r);
 }
 
+// Returns whether the integer `v` changes by the same step modulo 2^bits in each iteration, and adds that to `step`.
+bool LoopVectorize::findStep(const Func &f, OpId v, uint64_t &step, unsigned depth) const {
+  if (!isInLoop(f, v))
+    return true;
+  if (const Induction *i = f[v].opc == Opcode::Phi ? inductionOf(v) : nullptr) {
+    step += i->step;
+    return true;
+  }
+  if (!depth)
+    return false;
+  uint64_t other = 0;
+  switch (f[v].opc) {
+  case Opcode::Trunc:
+    return findStep(f, f.operand(v, 0), step, depth - 1);
+  case Opcode::Add:
+  case Opcode::Sub:
+    if (!findStep(f, f.operand(v, 0), step, depth - 1) || !findStep(f, f.operand(v, 1), other, depth - 1))
+      return false;
+    step += f[v].opc == Opcode::Add ? other : -other;
+    return true;
+  default:
+    return false;
+  }
+}
+
 // Adds `v` * `factor` to the address `a`. Returns false if it does not
 // change by the same step in each iteration.
 bool LoopVectorize::addToAddress(const Func &f, OpId v, uint64_t factor, Access &a, unsigned depth) {
@@ -282,6 +307,22 @@ bool LoopVectorize::addToAddress(const Func &f, OpId v, uint64_t factor, Access 
         break;
       return addToAddress(f, f.operand(v, 0), factor, a, depth - 1) &&
              addToAddress(f, f.operand(v, 1), factor * def.extra, a, depth - 1);
+    case Opcode::ZExt: {
+      // An index that may wrap. The vector loop runs only if it does not.
+      const OpId narrow = f.operand(v, 0);
+      uint64_t step = 0;
+      if (!isInLoop(f, v) || !findStep(f, narrow, step, depth - 1))
+        break;
+      const int64_t n = signExtend(step, m.types[f[narrow].type].bits);
+      if (!n)
+        break;
+      if (std::ranges::none_of(wraps, [&](const Wrap &w) { return w.value == v; }))
+        wraps.push(temp, {v, n});
+      a.may_wrap = true;
+      a.step += n * factor;
+      terms.push(temp, {v, factor});
+      return true;
+    }
     default:
       break;
     }
@@ -295,7 +336,7 @@ bool LoopVectorize::addToAddress(const Func &f, OpId v, uint64_t factor, Access 
 bool LoopVectorize::addAccess(const Func &f, OpId op) {
   bool is_store = f[op].opc == Opcode::Store;
   uint32_t size = m.types[is_store ? f[f.operand(op, 0)].type : f[op].type].size;
-  Access a{op, OpId::None, terms.size(), 0, 0, 0, size, accesses.size()};
+  Access a{op, OpId::None, terms.size(), 0, 0, 0, size, accesses.size(), false};
   if (!addToAddress(f, f.operand(op, is_store), 1, a, 8))
     return false;
   // Accesses of one op in different iterations do not overlap.
@@ -370,7 +411,7 @@ bool LoopVectorize::checkDependences(const Func &f) {
       if (std::ranges::none_of(checks, [&](Check k) { return k.a == check.a && k.b == check.b; }))
         checks.push(temp, check);
     }
-  return max_lanes > 1 && checks.size() + steps.size() <= max_checks;
+  return max_lanes > 1 && checks.size() + steps.size() + wraps.size() <= max_checks;
 }
 
 // Whether `op` has a counterpart on vectors.
@@ -514,6 +555,11 @@ OpId LoopVectorize::emitGEP(Func &f, BlockId to, OpId ptr, OpId v, uint64_t by) 
   return emit(f, to, Opcode::GEP, f[ptr].type, 0, {ptr, emit(f, to, Opcode::Mul, v, getInt(f, by))}, 1);
 }
 
+OpId LoopVectorize::emitDiv(Func &f, BlockId to, OpId v, uint64_t by) {
+  return std::has_single_bit(by) ? emit(f, to, Opcode::LShr, v, getInt(f, std::countr_zero(by)))
+                                 : emit(f, to, Opcode::UDiv, v, getInt(f, by));
+}
+
 // The number of the last iteration, from 0.
 OpId LoopVectorize::emitLast(Func &f, BlockId to) {
   auto as_int = [&](OpId v) {
@@ -543,19 +589,30 @@ OpId LoopVectorize::emitLast(Func &f, BlockId to) {
   uint64_t step = counter.step > 0 ? counter.step : -counter.step;
   if (pred != Pred::NE)
     distance = emit(f, to, Opcode::Add, distance, getInt(f, step - 1));
-  return std::has_single_bit(step) ? emit(f, to, Opcode::LShr, distance, getInt(f, std::countr_zero(step)))
-                                   : emit(f, to, Opcode::UDiv, distance, getInt(f, step));
+  return emitDiv(f, to, distance, step);
 }
 
 // How often the loop runs, or 0 if that is not known to fit 64 bits.
 OpId LoopVectorize::emitCount(Func &f, BlockId to) { return emit(f, to, Opcode::Add, emitLast(f, to), getInt(f, 1)); }
+
+// The value of `v`, for which findStep() returns true, in the first iteration.
+OpId LoopVectorize::emitFirst(Func &f, BlockId to, OpId v) {
+  if (!isInLoop(f, v))
+    return v;
+  if (f[v].opc == Opcode::Phi)
+    return f.operand(v, entry);
+  const OpId x = emitFirst(f, to, f.operand(v, 0));
+  if (f[v].numOperands() == 1)
+    return emit(f, to, f[v].opc, f[v].type, 0, {x});
+  return emit(f, to, f[v].opc, x, emitFirst(f, to, f.operand(v, 1)));
+}
 
 // The address of `a` in the first iteration without its constant offset.
 OpId LoopVectorize::emitBase(Func &f, BlockId to, const Access &a) {
   OpId base = a.object;
   for (uint32_t i = 0; i != a.num_terms; ++i)
     if (Term t = terms[a.terms + i]; t.value != a.object)
-      base = emitGEP(f, to, base, t.value, t.factor);
+      base = emitGEP(f, to, base, emitFirst(f, to, t.value), t.factor);
   return base;
 }
 
@@ -585,7 +642,7 @@ bool LoopVectorize::findDistances(const Func &f, Check c, int64_t &low, int64_t 
 }
 
 // Whether the memory that the loop accesses overlaps in one of the checks in a way
-// that matters, or a step is not 1.
+// that matters, a step is not 1, or an index wraps.
 OpId LoopVectorize::emitChecks(Func &f, BlockId to, OpId count) {
   OpId last = emit(f, to, Opcode::Add, count, getInt(f, ~0ull));
   auto get_range = [&](uint32_t group) {
@@ -610,6 +667,13 @@ OpId LoopVectorize::emitChecks(Func &f, BlockId to, OpId count) {
     // The first iteration does not need it, so it may be poison.
     const OpId step = emit(f, to, Opcode::Freeze, f[v].type, 0, {v});
     add_check(emit(f, to, Pred::NE, step, getInt(f, f[v].type, 1)));
+  }
+  for (const Wrap &w : wraps) {
+    const uint64_t max = lowBits(m.types[f[f.operand(w.value, 0)].type].bits);
+    OpId room = emitFirst(f, to, w.value);
+    if (w.step > 0)
+      room = emit(f, to, Opcode::Sub, getInt(f, max), room);
+    add_check(emit(f, to, Pred::UGT, last, emitDiv(f, to, room, w.step > 0 ? w.step : -w.step)));
   }
   for (Check c : checks) {
     if (int64_t low, high; findDistances(f, c, low, high)) {
@@ -857,6 +921,7 @@ bool LoopVectorize::collect(const Func &f) {
 // not known. A load may be missing.
 bool LoopVectorize::findAccesses(const Func &f) {
   terms.clear();
+  wraps.clear();
   symbols.clear();
   accesses.clear();
   for (OpId op : body) {
@@ -935,7 +1000,7 @@ bool LoopVectorize::reuseAccesses(Func &f) {
   for (uint32_t i = 0; i != accesses.size(); ++i) {
     const Access a = accesses[i];
     const Op def = f[a.op];
-    if (def.opc != Opcode::Load || !a.step)
+    if (def.opc != Opcode::Load || !a.step || a.may_wrap)
       continue;
     // Whether `x`, `n` iterations before `a`, may write to the address of `a`.
     auto may_write = [&](const Access &x, unsigned n) {
@@ -1017,7 +1082,7 @@ void LoopVectorize::vectorize(Func &f, BlockId p, OpId count, uint64_t known_cou
     readThroughPhi(f, op, exit, [&](UseRef u) { return !isInLoop(f, u.user) && !f.isPhiOf(u.user, exit); });
   f.forgetRecords(b, exit, /*is_erased=*/false);
 
-  const bool has_rest = !known_count || known_count % lanes, has_checks = checks.size() + steps.size();
+  const bool has_rest = !known_count || known_count % lanes, has_checks = checks.size() + steps.size() + wraps.size();
   vector_preheader = f.addBlock();
   vector_body = f.addBlock();
   middle = f.addBlock();

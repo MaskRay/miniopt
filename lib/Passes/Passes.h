@@ -996,6 +996,13 @@ class LoopVectorize : Pass {
     uint32_t size;
     // The first access that has the same terms and step.
     uint32_t group;
+    // Some term is a Wrap.
+    bool may_wrap;
+  };
+  // `value`, a ZExt in the loop, grows by `step` in each iteration if its operand does not wrap.
+  struct Wrap {
+    OpId value;
+    int64_t step;
   };
   // Two groups that may overlap, a < b.
   struct Check {
@@ -1026,7 +1033,10 @@ class LoopVectorize : Pass {
   // The ops of all reductions but those by select.
   Vec<OpId> chain;
   Counter counter;
+  // Those in the loop stand for their value in the first iteration.
   Vec<Term> terms;
+  // The vector loop runs only if none of them wraps.
+  Vec<Wrap> wraps;
   // The first ConstSymbol of each symbol.
   Vec<OpId> symbols;
   Vec<Access> accesses;
@@ -1057,6 +1067,7 @@ class LoopVectorize : Pass {
   bool findLast(const Func &f, Reduction &r) const;
   bool findChain(const Func &f, Reduction &r);
   bool findOrdered(const Func &f, Reduction &r);
+  bool findStep(const Func &f, OpId v, uint64_t &step, unsigned depth) const;
   bool addToAddress(const Func &f, OpId v, uint64_t factor, Access &a, unsigned depth);
   bool addAccess(const Func &f, OpId op);
   bool checkDependences(const Func &f);
@@ -1078,8 +1089,10 @@ class LoopVectorize : Pass {
   OpId emit(Func &f, BlockId to, Opcode opc, OpId x, OpId y);
   OpId emit(Func &f, BlockId to, Pred p, OpId x, OpId y);
   OpId emitGEP(Func &f, BlockId to, OpId ptr, OpId v, uint64_t by = 1);
+  OpId emitDiv(Func &f, BlockId to, OpId v, uint64_t by);
   OpId emitLast(Func &f, BlockId to);
   OpId emitCount(Func &f, BlockId to);
+  OpId emitFirst(Func &f, BlockId to, OpId v);
   OpId emitBase(Func &f, BlockId to, const Access &a);
   bool findDistances(const Func &f, Check c, int64_t &low, int64_t &high) const;
   OpId emitChecks(Func &f, BlockId to, OpId count);

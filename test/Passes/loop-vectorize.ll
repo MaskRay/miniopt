@@ -1314,3 +1314,110 @@ declare void @f()
 !6 = !{!"float", !7, i64 0}
 !7 = !{!"char", !8, i64 0}
 !8 = !{!"root"}
+
+; An index of 32 bits that may wrap. The vector loop runs only if it does not: last iteration <= 2^32 - 1 - first index.
+; CHECK-LABEL: @index_may_wrap(
+; CHECK:         icmp ult i64 [[COUNT:%.*]], 8
+; CHECK:         load <4 x i32>
+; CHECK:         [[LAST:%.*]] = add i64 [[COUNT]], -1
+; CHECK-NEXT:    [[FIRST:%.*]] = zext i32 %2 to i64
+; CHECK-NEXT:    [[ROOM:%.*]] = sub i64 4294967295, [[FIRST]]
+; CHECK-NEXT:    [[FAILS:%.*]] = icmp ugt i64 [[LAST]], [[ROOM]]
+; CHECK-NEXT:    br i1 [[FAILS]]
+define void @index_may_wrap(ptr noalias %0, ptr %1, i32 %2, i64 %3) {
+  br label %l
+l:
+  %i = phi i64 [ 0, %4 ], [ %i1, %l ]
+  %t = trunc i64 %i to i32
+  %j = add i32 %t, %2
+  %z = zext i32 %j to i64
+  %p = getelementptr [4 x i8], ptr %1, i64 %z
+  %v = load i32, ptr %p
+  %q = getelementptr [4 x i8], ptr %0, i64 %i
+  store i32 %v, ptr %q
+  %i1 = add nuw i64 %i, 1
+  %c = icmp ult i64 %i1, %3
+  br i1 %c, label %l, label %e
+e:
+  ret void
+}
+
+; The index is %2 + 5 - 3 * i modulo 2^16.
+; CHECK-LABEL: @index_may_wrap_down(
+; CHECK:         icmp ult i64 [[COUNT:%.*]], 48
+; CHECK:         [[LAST:%.*]] = add i64 [[COUNT]], -1
+; CHECK-NEXT:    [[START:%.*]] = add i16 %2, 5
+; CHECK-NEXT:    [[FIRST:%.*]] = zext i16 [[START]] to i64
+; CHECK-NEXT:    [[LIMIT:%.*]] = udiv i64 [[FIRST]], 3
+; CHECK-NEXT:    [[FAILS:%.*]] = icmp ugt i64 [[LAST]], [[LIMIT]]
+; CHECK-NEXT:    br i1 [[FAILS]]
+define i32 @index_may_wrap_down(ptr %0, ptr %1, i16 %2, i64 %3) {
+  br label %l
+l:
+  %i = phi i64 [ 0, %4 ], [ %i1, %l ]
+  %k = phi i16 [ %2, %4 ], [ %k1, %l ]
+  %s = phi i32 [ 0, %4 ], [ %s1, %l ]
+  %j = add i16 %k, 5
+  %z = zext i16 %j to i64
+  %p = getelementptr [4 x i8], ptr %1, i64 %z
+  %v = load i32, ptr %p
+  %v1 = mul i32 %v, %v
+  %v2 = mul i32 %v1, %v
+  %v3 = mul i32 %v2, %v
+  %v4 = xor i32 %v3, %v
+  %s1 = add i32 %s, %v4
+  %k1 = add i16 %k, -3
+  %i1 = add nuw i64 %i, 1
+  %c = icmp ult i64 %i1, %3
+  br i1 %c, label %l, label %e
+e:
+  ret i32 %s1
+}
+
+; The load does not read what the iteration before stored if %j wraps.
+; CHECK-LABEL: @no_reuse_if_index_wraps(
+; CHECK-NEXT:    br label
+; CHECK:         phi i64
+; CHECK-NEXT:    trunc i64
+; CHECK:         load i32
+define void @no_reuse_if_index_wraps(ptr %0, i32 %1, i64 %2) {
+  br label %l
+l:
+  %i = phi i64 [ 0, %3 ], [ %i1, %l ]
+  %t = trunc i64 %i to i32
+  %j = add i32 %t, %1
+  %z = zext i32 %j to i64
+  %p = getelementptr [4 x i8], ptr %0, i64 %z
+  %v = load i32, ptr %p
+  %w = add i32 %v, 1
+  %q = getelementptr i8, ptr %p, i64 4
+  store i32 %w, ptr %q
+  %i1 = add nuw i64 %i, 1
+  %c = icmp ult i64 %i1, %2
+  br i1 %c, label %l, label %e
+e:
+  ret void
+}
+
+; The index modulo 2^8 does not change: a step of 0 cannot be a divisor.
+; CHECK-LABEL: @index_step_is_zero(
+; CHECK-NEXT:    br label
+define i32 @index_step_is_zero(ptr %0, i32 %1, i64 %2) {
+  br label %l
+l:
+  %i = phi i64 [ 0, %3 ], [ %i1, %l ]
+  %k = phi i32 [ %1, %3 ], [ %k1, %l ]
+  %s = phi i32 [ 0, %3 ], [ %s1, %l ]
+  %t = trunc i32 %k to i8
+  %z = zext i8 %t to i64
+  %p = getelementptr [4 x i8], ptr %0, i64 %z
+  %q = getelementptr [4 x i8], ptr %p, i64 %i
+  %v = load i32, ptr %q
+  %s1 = add i32 %s, %v
+  %k1 = add i32 %k, 256
+  %i1 = add nuw i64 %i, 1
+  %c = icmp ult i64 %i1, %2
+  br i1 %c, label %l, label %e
+e:
+  ret i32 %s1
+}
