@@ -293,6 +293,8 @@ class GVN : Pass {
   Vec<Fact> facts;
   // The last fact about a value, or ~0.
   Vec<uint32_t, OpId> facts_of;
+  // False if no Select has the value as its condition.
+  Vec<bool, OpId> is_condition;
   bool isKnown(const Func &f, OpId v) const;
   // A comparison with the constant `c`, and the values for which it is true and false.
   struct Comparison {

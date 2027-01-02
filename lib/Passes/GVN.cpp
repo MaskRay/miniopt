@@ -240,10 +240,13 @@ void GVN::addEntries(const Func &f) {
   while (accessed_in.size() != f.numOps()) {
     accessed_in.push(temp, DomTree::none);
     facts_of.push(temp, ~0u);
+    is_condition.push(temp, false);
   }
 }
 
 void GVN::replace(Func &f, OpId op, OpId by) {
+  if (is_condition[op] && !isConstant(f[by].opc))
+    is_condition[by] = true;
   f.replaceAllUses(op, by);
   f.erase(op);
 }
@@ -376,6 +379,8 @@ bool GVN::replaceBelow(Func &f, Edge e, OpId v, OpId by) {
       continue;
     }
     f.setOperand(u.user, u.n, by);
+    if (is_condition[v] && !isConstant(f[by].opc))
+      is_condition[by] = true;
     changed = true;
   }
   return changed;
@@ -416,7 +421,7 @@ bool GVN::propagateEquality(Func &f, Edge e, OpId cond, bool is_true, unsigned d
         changed |= replaceBelow(f, e, u.user, getInt(f, def.type, r));
     }
   }
-  if (!isConstant(def.opc))
+  if (!isConstant(def.opc) && is_condition[cond])
     for (UseRef u : f.uses(cond))
       if (u.n == 0 && f[u.user].opc == Opcode::Select)
         changed |= replaceBelow(f, e, u.user, f.operand(u.user, is_true ? 1 : 2));
@@ -546,6 +551,11 @@ bool GVN::run(Func &f) {
   table.assign(temp, std::bit_ceil(std::max(f.numOps(), 64u)) * 2, {0, OpId::None, 0, ~0u});
   accessed_in.assign(temp, f.numOps(), DomTree::none);
   facts_of.assign(temp, f.numOps(), ~0u);
+  is_condition.assign(temp, f.numOps(), false);
+  for (BlockId b : dt.rpo)
+    for (OpId op : f.ops(b))
+      if (f[op].opc == Opcode::Select)
+        is_condition[f.operand(op, 0)] = true;
   facts.clear();
   older_accesses.clear();
   loop_loads.clear();
