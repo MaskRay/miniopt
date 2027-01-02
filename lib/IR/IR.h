@@ -228,6 +228,9 @@ struct CallInfo {
   // Bit n: the callee does not keep argument n. Set for the first 32 only.
   uint32_t no_capture = 0;
   bool mayCapture(uint32_t n) const { return n >= 32 || !(no_capture >> n & 1); }
+  // Bit n: the callee does not write through argument n. Set for the first 32 only.
+  uint32_t no_write = 0;
+  bool mayWriteThrough(uint32_t n) const { return writes && (n >= 32 || !(no_write >> n & 1)); }
   // A pass made this entry; LLVM's attributes for it do not exist yet.
   bool created = false;
   // Memory intrinsics: log2 of the alignments.

@@ -238,6 +238,8 @@ enum AttributeKind : unsigned {
   AttrAlignment = 1,
   AttrAlwaysInline = 2,
   AttrByVal = 3,
+  AttrReadNone = 20,
+  AttrReadOnly = 21,
   AttrInlineHint = 4,
   AttrMinSize = 6,
   AttrNaked = 7,

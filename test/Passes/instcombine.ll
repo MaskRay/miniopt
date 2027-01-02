@@ -1266,6 +1266,61 @@ define void @absorb(i32 %0, i32 %1, i32 %2) {
   ret void
 }
 
+; A store of `freeze poison` can go if nothing else writes the bytes of the slot: %x + 8 and %z + 4. What other functions or
+; stores write may be poison.
+; CHECK-LABEL: @store_uninitialized
+; CHECK-NEXT:    [[X:%.*]] = alloca { ptr, i32 }
+; CHECK-NEXT:    [[Y:%.*]] = alloca i32
+; CHECK-NEXT:    [[Z:%.*]] = alloca [2 x i32]
+; CHECK-NEXT:    store ptr %0, ptr [[X]], align 8
+; CHECK-NEXT:    call void @use_byval(ptr byval({ ptr, i32 }) [[X]])
+; CHECK-NEXT:    store i32 0, ptr [[Y]], align 4
+; CHECK-NEXT:    call void @use_pointer(ptr captures(none) [[Y]])
+; CHECK-NEXT:    store i32 0, ptr [[Z]], align 4
+; CHECK-NEXT:    store i32 %1, ptr [[Z]], align 4
+; CHECK-NEXT:    store i32 0, ptr %0, align 4
+; CHECK-NEXT:    call void @read_pointer(ptr readonly captures(none) [[Z]])
+; CHECK-NEXT:    ret void
+define void @store_uninitialized(ptr %0, i32 %1) {
+  %u = freeze i32 poison
+  %x = alloca { ptr, i32 }
+  %y = alloca i32
+  %z = alloca [2 x i32]
+  store ptr %0, ptr %x
+  %x8 = getelementptr i8, ptr %x, i64 8
+  store i32 %u, ptr %x8
+  call void @use_byval(ptr byval({ ptr, i32 }) %x)
+  store i32 %u, ptr %y
+  call void @use_pointer(ptr captures(none) %y)
+  store i32 %u, ptr %z
+  store i32 %1, ptr %z
+  %z4 = getelementptr i8, ptr %z, i64 4
+  store i32 %u, ptr %z4
+  store i32 %u, ptr %0
+  call void @read_pointer(ptr readonly captures(none) %z)
+  ret void
+}
+declare void @use_byval(ptr)
+
+; CHECK-LABEL: @store_uninitialized_filled
+; CHECK-NEXT:    [[X:%.*]] = alloca i64
+; CHECK-NEXT:    call void @llvm.memset.p0.i64(ptr [[X]], i8 %0, i64 5, i1 false)
+; CHECK-NEXT:    [[P:%.*]] = getelementptr i8, ptr [[X]], i64 4
+; CHECK-NEXT:    store i32 0, ptr [[P]], align 4
+; CHECK-NEXT:    call void @read_pointer(ptr readonly captures(none) [[X]])
+; CHECK-NEXT:    ret void
+define void @store_uninitialized_filled(i8 %0) {
+  %u = freeze i32 poison
+  %x = alloca i64
+  call void @llvm.memset.p0.i64(ptr %x, i8 %0, i64 5, i1 false)
+  %p = getelementptr i8, ptr %x, i64 4
+  store i32 %u, ptr %p
+  call void @read_pointer(ptr readonly captures(none) %x)
+  ret void
+}
+declare void @use_pointer(ptr)
+declare void @read_pointer(ptr)
+
 ; freeze poison => 0; storing it is not storing poison
 ; freeze x => x, if x is computed from frozen values without poison-generating flags or shifts by unknown amounts
 ; CHECK-LABEL: @freezes

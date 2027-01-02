@@ -1022,13 +1022,15 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
         num_indices = std::max(num_indices, n + 1);
         implies_ub |= has(n, AttrNoUndef) || has(n, AttrDereferenceable) || has(n, AttrDereferenceableOrNull);
       }
-  // An index can be any number, and no_capture has 32 bits.
+  // An index can be any number, and the masks have 32 bits.
   for (uint32_t j = 1; j < std::min(num_indices, 33u); ++j) {
     const Attribute *a = findAttribute(c.attributes, j, AttrCaptures), *b = findAttribute(callee_list, j, AttrCaptures);
     // Its low and its next four bits say how the result and all else capture.
     uint32_t captures = (a ? a->value : 0xff) & (b ? b->value : 0xff);
     if ((!captures || has(j, AttrByVal)) && (j + 1 >= type.size() || types[type[j + 1]].code == OpaquePointer))
       i.no_capture |= 1u << (j - 1);
+    if (has(j, AttrByVal) || has(j, AttrReadOnly) || has(j, AttrReadNone))
+      i.no_write |= 1u << (j - 1);
   }
   i.speculatable = has_fn(AttrSpeculatable) && !effects && !implies_ub;
 

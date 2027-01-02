@@ -332,6 +332,8 @@ public:
   bool run(Func &f);
 
 private:
+  // Uses of a slot that isOnlyWrite() looks at.
+  static constexpr uint32_t max_slot_uses = 64;
   LoadSpeculation speculation{m, temp};
 
   bool isInt(TypeId t) const { return m.types[t].kind == TypeKind::Int; }
@@ -365,6 +367,8 @@ private:
   bool foldStrcmp(Func &f, OpId op);
   bool foldCall(Func &f, OpId op);
   bool foldBranch(Func &f, OpId op);
+  bool isOnlyWrite(const Func &f, OpId store) const;
+  bool removeStoresOf(Func &f, OpId freeze);
   bool fold(Func &f, OpId op);
   bool visit(Func &f, OpId op);
 };

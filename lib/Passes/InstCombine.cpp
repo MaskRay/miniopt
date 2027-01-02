@@ -798,6 +798,88 @@ bool InstCombine::foldBranch(Func &f, OpId op) {
   return change(f, op, BranchNot, Opcode::CondBr, 0, {x}, invertProbability(f[op].extra));
 }
 
+static bool isFreezePoison(const Func &f, OpId v) {
+  return f[v].opc == Opcode::Freeze && f[f.operand(v, 0)].opc == Opcode::ConstPoison;
+}
+
+// Returns whether `store` writes to bytes of a slot that nothing else writes, except stores of `freeze poison`.
+bool InstCombine::isOnlyWrite(const Func &f, OpId store) const {
+  struct Address {
+    OpId ptr;
+    int64_t offset;
+  };
+  auto add_offset = [&](OpId gep, int64_t &offset) {
+    const OpId index = f.operand(gep, 1);
+    int64_t n;
+    return f[index].opc == Opcode::ConstInt &&
+           !__builtin_mul_overflow(int64_t(f.constBits(index)), int64_t(f[gep].extra), &n) &&
+           !__builtin_add_overflow(offset, n, &offset);
+  };
+  OpId slot = f.operand(store, 1);
+  int64_t begin = 0;
+  for (; f[slot].opc == Opcode::GEP; slot = f.operand(slot, 0))
+    if (!add_offset(slot, begin))
+      return false;
+  if (f[slot].opc != Opcode::Alloca)
+    return false;
+  const int64_t size = m.types[f[f.operand(store, 0)].type].accessSize();
+  auto overlaps = [&](int64_t offset, uint64_t n) {
+    return __int128(offset) < __int128(begin) + size && begin < __int128(offset) + n;
+  };
+
+  Vec<Address> worklist;
+  worklist.push(temp, {slot, 0});
+  uint32_t budget = max_slot_uses;
+  while (!worklist.empty()) {
+    const Address a = worklist.pop();
+    for (UseRef u : f.uses(a.ptr)) {
+      if (!budget--)
+        return false;
+      const Op &def = f[u.user];
+      if (def.opc == Opcode::Load)
+        continue;
+      if (def.opc == Opcode::GEP) {
+        Address next{u.user, a.offset};
+        if (!add_offset(u.user, next.offset))
+          return false;
+        worklist.push(temp, next);
+      } else if (def.opc == Opcode::Store && u.n) {
+        const OpId value = f.operand(u.user, 0);
+        if (!isFreezePoison(f, value) && overlaps(a.offset, m.types[f[value].type].accessSize()))
+          return false;
+      } else if (isCall(def.opc)) {
+        const CallInfo &info = m.calls[def.extra];
+        if (isLifetimeMarker(info.kind) || (isMemIntrinsic(info.kind) && u.n == 1))
+          continue;
+        if (isMemIntrinsic(info.kind)) {
+          const OpId length = f.operand(u.user, 2);
+          if (f[length].opc != Opcode::ConstInt || overlaps(a.offset, f.constBits(length)))
+            return false;
+        } else if (info.mayCapture(u.n) || info.mayWriteThrough(u.n)) {
+          return false;
+        }
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+// Removes the stores of `freeze`, a `freeze poison`, that leave other arbitrary bits in a slot, such as those of a copy
+// of padding. Elsewhere the old bytes may be poison.
+bool InstCombine::removeStoresOf(Func &f, OpId freeze) {
+  Vec<OpId> stores;
+  for (UseRef u : f.uses(freeze))
+    if (f[u.user].opc == Opcode::Store && !u.n && !(f[u.user].flags & Volatile) && isOnlyWrite(f, u.user))
+      stores.push(temp, u.user);
+  for (OpId op : stores) {
+    ++stats.folds[StoreUninitialized];
+    remove(f, op);
+  }
+  return !stores.empty();
+}
+
 // Returns whether `op` is another op now, or is gone.
 bool InstCombine::fold(Func &f, OpId op) {
   Opcode opc = f[op].opc;
@@ -823,7 +905,6 @@ bool InstCombine::fold(Func &f, OpId op) {
       return replace(f, op, LoadOfSelect, v);
     return false;
   case Opcode::Store:
-    // A store of `freeze poison` must stay: the old bytes may be poison.
     if (f[f.operand(op, 0)].opc != Opcode::ConstPoison || (f[op].flags & Volatile))
       return false;
     ++stats.folds[StorePoison];
@@ -840,6 +921,11 @@ bool InstCombine::visit(Func &f, OpId op) {
     if (!f.hasUses(op) && f[op].opc != Opcode::Phi && isRemovable(m, f[op])) {
       eraseIfDead(f, op);
       return true;
+    }
+    // Before simplify() makes it 0.
+    if (isFreezePoison(f, op) && removeStoresOf(f, op)) {
+      changed = true;
+      continue;
     }
     if (OpId v = simplify(f, m, op); v != OpId::None)
       return replace(f, op, Simplify, v);
