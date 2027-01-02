@@ -11,7 +11,8 @@ bool LoopDeletion::isFinite(const Func &f, uint32_t loop, BlockId latch) const {
       }))
     return true;
   Counter c;
-  if (!findCounter(f, m, dt.rpo[header], latch, c) || li.contains(loop, f, c.bound))
+  if (!findCounter(f, m, dt.rpo[header], latch, c) || li.contains(loop, f, c.bound) ||
+      (c.offset != OpId::None && li.contains(loop, f, c.offset)))
     return false;
   // Those that include the bound may wrap around at it.
   return c.pred == Pred::NE || c.pred == Pred::ULT || c.pred == Pred::SLT || c.pred == Pred::UGT || c.pred == Pred::SGT;

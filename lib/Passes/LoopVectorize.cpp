@@ -569,6 +569,8 @@ OpId LoopVectorize::emitLast(Func &f, BlockId to) {
   TypeId type = f[limit].type;
   if (f[start].type != type)
     start = emit(f, to, Opcode::Trunc, type, 0, {start});
+  if (counter.offset != OpId::None)
+    start = emit(f, to, Opcode::Add, start, counter.offset);
   auto get = [&](uint64_t x) { return getInt(f, type, x); };
   // The first value that is tested, and the first that ends the loop.
   OpId first = counter.tests_next ? emit(f, to, Opcode::Add, start, get(counter.step)) : start;
@@ -939,7 +941,7 @@ bool LoopVectorize::findAccesses(const Func &f) {
 // Whether the last iteration, which exists, gives all that the loop does.
 bool LoopVectorize::onlyCounts(const Func &f) const {
   const Pred p = counter.pred;
-  const uint32_t flags = f[counter.next].flags;
+  const uint32_t flags = counter.offset == OpId::None ? f[counter.next].flags : 0;
   // Up to the greatest number, the loop would not end.
   if (((p == Pred::ULE || p == Pred::UGE) && !(flags & NUW)) || ((p == Pred::SLE || p == Pred::SGE) && !(flags & NSW)))
     return false;
@@ -1242,7 +1244,8 @@ bool LoopVectorize::visit(Func &f) {
   if (!collect(f))
     return false;
   // The counter decides about the end.
-  const bool has_counter = findPhis(f) && findCounter(f, m, b, b, counter, steps) && !isInLoop(f, counter.bound);
+  const bool has_counter = findPhis(f) && findCounter(f, m, b, b, counter, steps) && !isInLoop(f, counter.bound) &&
+                           (counter.offset == OpId::None || !isInLoop(f, counter.offset));
   if (has_counter && onlyCounts(f)) {
     removeLoop(f);
     return true;
@@ -1255,7 +1258,8 @@ bool LoopVectorize::visit(Func &f) {
   // A constant number of iterations decides about the width.
   uint64_t known_count = 0;
   bool is_changed = false;
-  if (f[counter.start].opc == Opcode::ConstInt && f[counter.bound].opc == Opcode::ConstInt) {
+  if (f[counter.start].opc == Opcode::ConstInt && f[counter.bound].opc == Opcode::ConstInt &&
+      (counter.offset == OpId::None || f[counter.offset].opc == Opcode::ConstInt)) {
     BlockId scratch = f.addBlock();
     OpId count = emitCount(f, scratch);
     if (f[count].opc == Opcode::ConstInt)

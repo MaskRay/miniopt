@@ -75,6 +75,8 @@ struct Counter : Induction {
   OpId bound;
   Pred pred;
   bool tests_next;
+  // Added to the value that is compared, or None. The step is 1 or -1 then.
+  OpId offset;
 };
 // Finds the induction that decides at the end of `latch` whether to go back to
 // `header`. It cannot jump over an invariant bound; only if `pred` includes that,

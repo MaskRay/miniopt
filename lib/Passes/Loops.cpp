@@ -106,14 +106,27 @@ bool findCounter(const Func &f, const ModuleInfo &m, BlockId header, BlockId lat
     p = invertPred(p);
   const uint32_t entry = f.preds(header)[0] == latch;
   bool is_narrow, fits;
-  auto find = [&](uint32_t operand) {
-    x = f.operand(cond, operand);
+  auto find_value = [&](OpId v) {
+    x = v;
     // Widening a counter leaves this.
     is_narrow = f[x].opc == Opcode::Trunc, fits = is_narrow && f[x].flags & NSW;
     if (is_narrow)
       x = f.operand(x, 0);
     OpId phi = f[x].opc == Opcode::Add || f[x].opc == Opcode::GEP ? f.operand(x, 0) : x;
     return f.isPhiOf(phi, header) && findInduction(f, m, phi, entry, c, ones) && (x == c.phi || x == c.next);
+  };
+  auto find = [&](uint32_t operand) {
+    const OpId v = f.operand(cond, operand);
+    c.offset = OpId::None;
+    if (find_value(v))
+      return true;
+    // i + 1 + offset <= bound
+    for (uint32_t i = 0; i != 2 && f[v].opc == Opcode::Add; ++i)
+      if (find_value(f.operand(v, i)) && (c.step == 1 || c.step == -1) && f[c.next].opc == Opcode::Add) {
+        c.offset = f.operand(v, !i);
+        return true;
+      }
+    return false;
   };
   c.bound = f.operand(cond, 1);
   if (!find(0)) {

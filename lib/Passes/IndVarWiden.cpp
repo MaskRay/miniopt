@@ -8,8 +8,8 @@ namespace miniopt {
 static bool inferNoWrap(Func &f, const ModuleInfo &m, BlockId preheader, BlockId header) {
   Counter c;
   const BlockId latch = f.preds(header)[f.preds(header)[0] == preheader];
-  if (!findCounter(f, m, header, latch, c) || c.step != 1 || !c.tests_next || f[c.next].opc != Opcode::Add ||
-      (c.pred != Pred::ULT && c.pred != Pred::SLT))
+  if (!findCounter(f, m, header, latch, c) || c.offset != OpId::None || c.step != 1 || !c.tests_next ||
+      f[c.next].opc != Opcode::Add || (c.pred != Pred::ULT && c.pred != Pred::SLT))
     return false;
   // A test of the low bits says nothing about the others.
   if (f[c.bound].type != f[c.next].type)
