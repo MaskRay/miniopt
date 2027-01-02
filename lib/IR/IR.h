@@ -35,6 +35,8 @@ inline bool isCast(Opcode opc) { return opc >= Opcode::Trunc && opc <= Opcode::A
 inline bool isTerminator(Opcode opc) { return opc >= Opcode::Ret; }
 // The result depends only on the operands and the fields of the op.
 inline bool isArithmetic(Opcode opc) { return opc >= Opcode::Add && opc < Opcode::Phi; }
+// Integers, or vectors of them.
+inline bool isMinMax(Opcode opc) { return opc >= Opcode::SMin && opc <= Opcode::UMax; }
 inline bool isCall(Opcode opc) { return opc == Opcode::Call || opc == Opcode::Invoke; }
 inline bool hasWords(Opcode opc) {
   return opc == Opcode::ExtractValue || opc == Opcode::InsertValue || opc == Opcode::ShuffleVector;
@@ -126,6 +128,12 @@ static_assert(invertPred(Pred::UGT) == Pred::ULE && invertPred(Pred::SGE) == Pre
 static_assert(swapPred(Pred::UGE) == Pred::ULE && swapPred(Pred::SLT) == Pred::SGT);
 static_assert(flipStrictness(Pred::ULE) == Pred::ULT && flipStrictness(Pred::SGT) == Pred::SGE);
 
+// A minimum or maximum of x and y is x if x `pred` y.
+constexpr Pred predOf(Opcode min_max) {
+  constexpr Pred preds[] = {Pred::SLT, Pred::SGT, Pred::ULT, Pred::UGT};
+  return preds[int(min_max) - int(Opcode::SMin)];
+}
+
 // Branch probabilities are in units of 2^-31. A known one is in [1, certain - 1]; 0 means not known.
 constexpr uint32_t certain = 1u << 31;
 constexpr uint32_t toProbability(uint32_t weight, uint32_t other_weight) {
@@ -185,6 +193,11 @@ enum class Intrinsic : uint8_t {
   Bswap,
   Fshl,
   Fshr,
+  // The bridge imports those of integers as ops.
+  SMin,
+  SMax,
+  UMin,
+  UMax,
   // Functions of the C library; pow is the one with double.
   Pow,
   Strlen,
@@ -989,6 +1002,9 @@ template <class Fn> void readThroughPhi(Func &f, OpId v, BlockId b, Fn is_moved)
 // The number of the function that `call`, a Call or Invoke, runs, or ~0u if that
 // is not known.
 uint32_t calleeOf(const Func &f, const ModuleInfo &m, OpId call);
+// Replaces SMin, SMax, UMin and UMax by a comparison and a select, as LLVM has no such instructions.
+// `only_vectors`: leaves integers, for a code generator that lowers vectors first.
+void expandMinMax(Func &f, ModuleInfo &m, bool only_vectors = false);
 
 // Whether `def` can be deleted if its result has no uses.
 bool isRemovable(const ModuleInfo &m, const Op &def);

@@ -1481,3 +1481,29 @@ l:
 e:
   ret i32 %i
 }
+
+; A maximum as a reduction, and a minimum of other values, both as ops.
+; CHECK-LABEL: @min_max_ops(
+; CHECK:         [[V:%.*]] = load <4 x i32>
+; CHECK:         icmp sgt <4 x i32>
+; CHECK:         icmp slt <4 x i32> [[V]], splat (i32 9)
+; CHECK:         extractelement <4 x i32>
+define i32 @min_max_ops(ptr noalias %0, ptr %1, i64 %2) {
+  br label %l
+l:
+  %i = phi i64 [ 0, %3 ], [ %i1, %l ]
+  %m = phi i32 [ -7, %3 ], [ %m1, %l ]
+  %p = getelementptr [4 x i8], ptr %1, i64 %i
+  %v = load i32, ptr %p
+  %m1 = call i32 @llvm.smax.i32(i32 %v, i32 %m)
+  %w = call i32 @llvm.smin.i32(i32 %v, i32 9)
+  %q = getelementptr [4 x i8], ptr %0, i64 %i
+  store i32 %w, ptr %q
+  %i1 = add nuw i64 %i, 1
+  %c = icmp ult i64 %i1, %2
+  br i1 %c, label %l, label %e
+e:
+  ret i32 %m1
+}
+declare i32 @llvm.smin.i32(i32, i32)
+declare i32 @llvm.smax.i32(i32, i32)

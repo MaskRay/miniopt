@@ -72,7 +72,8 @@ bool Verifier::checkBlock(BlockId b) {
         return fail("invalid operand", op);
       ++uses[v];
     }
-    if (isBinary(def.opc) || def.opc == Opcode::FNeg || def.opc == Opcode::Phi || def.opc == Opcode::Freeze)
+    if (isBinary(def.opc) || def.opc == Opcode::FNeg || def.opc == Opcode::Phi || def.opc == Opcode::Freeze ||
+        isMinMax(def.opc))
       for (OpId v : f.operands(op))
         if (f[v].type != def.type)
           return fail("operand type differs from the result type", op);

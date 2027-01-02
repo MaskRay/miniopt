@@ -1434,8 +1434,8 @@ d:
   ret void
 }
 
-; The bound of a minimum or maximum is another one.
-; CHECK-LABEL: @clamped_by_select(
+; A minimum is at most each operand, also if the other one is not known.
+; CHECK-LABEL: @nested_min_max(
 ; CHECK:         call void @use1(i1 true)
 ; CHECK-NEXT:    [[A:%.*]] = icmp ult i32 {{.*}}, 256
 ; CHECK-NEXT:    call void @use1(i1 [[A]])
@@ -1443,23 +1443,21 @@ d:
 ; CHECK-NEXT:    [[B:%.*]] = icmp sgt i32 {{.*}}, 5
 ; CHECK-NEXT:    call void @use1(i1 [[B]])
 ; CHECK-NEXT:    ret void
-define void @clamped_by_select(i32 %0, i32 %1, i1 %2) {
-  %c = icmp ult i32 256, %1
-  %m = select i1 %c, i32 256, i32 %1
-  %d = icmp ult i32 %0, %m
-  %n = select i1 %d, i32 %0, i32 %m
+define void @nested_min_max(i32 %0, i32 %1, i1 %2) {
+  %m = call i32 @llvm.umin.i32(i32 %1, i32 256)
+  %n = call i32 @llvm.umin.i32(i32 %0, i32 %m)
   %o = select i1 %2, i32 1, i32 %n
   %a = icmp sgt i32 %o, -1
   call void @use1(i1 %a)
   %b = icmp ult i32 %o, 256
   call void @use1(i1 %b)
-  %e = icmp sgt i32 %1, 5
-  %p = select i1 %e, i32 %1, i32 5
-  %f = icmp slt i32 %0, %p
-  %q = select i1 %f, i32 %p, i32 %0
+  %p = call i32 @llvm.smax.i32(i32 %1, i32 5)
+  %q = call i32 @llvm.smax.i32(i32 %0, i32 %p)
   %g = icmp slt i32 %q, 5
   call void @use1(i1 %g)
   %h = icmp sgt i32 %q, 5
   call void @use1(i1 %h)
   ret void
 }
+declare i32 @llvm.umin.i32(i32, i32)
+declare i32 @llvm.smax.i32(i32, i32)

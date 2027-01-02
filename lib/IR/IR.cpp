@@ -546,6 +546,27 @@ uint32_t calleeOf(const Func &f, const ModuleInfo &m, OpId call) {
   return function != ~0u && m.functions[function].signature == m.calls[f[call].extra].signature ? function : ~0u;
 }
 
+void expandMinMax(Func &f, ModuleInfo &m, bool only_vectors) {
+  for (uint32_t i = 0, n = f.numOps(); i != n; ++i) {
+    const OpId op{i};
+    if (!isMinMax(f[op].opc))
+      continue;
+    const TypeInfo t = m.types[f[op].type];
+    if (only_vectors && t.kind != TypeKind::Vector)
+      continue;
+    TypeId bool_type = m.getIntType(1);
+    if (t.kind == TypeKind::Vector)
+      bool_type = m.getVectorType(bool_type, t.bits / m.types[t.element].bits);
+    const OpId x = f.operand(op, 0), y = f.operand(op, 1);
+    // umax (x, 1) => x == 0 ? 1 : x, as the op that computes x may also compare it with 0.
+    const bool is_zero_test = f[op].opc == Opcode::UMax && f[y].opc == Opcode::ConstInt && f.constBits(y) == 1;
+    const OpId bound = is_zero_test ? f.getConst(Opcode::ConstInt, f[op].type, 0) : y;
+    const Pred p = is_zero_test ? Pred::NE : predOf(f[op].opc);
+    const OpId cond = f.insert(op, Opcode::ICmp, bool_type, predFlags(p), {x, bound});
+    f.change(op, Opcode::Select, 0, {{cond, x, y}}, 0);
+  }
+}
+
 bool isRemovable(const ModuleInfo &m, const Op &def) {
   switch (def.opc) {
   case Opcode::Load:

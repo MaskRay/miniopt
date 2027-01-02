@@ -96,6 +96,12 @@ bool InstCombine::isNonNegative(const Func &f, OpId v, const Assumed *assumed, u
     return isInt(f[f.operand(v, 0)].type) && operand(0);
   case Opcode::Select:
     return operand(1) && operand(2);
+  case Opcode::SMin:
+  case Opcode::UMax:
+    return operand(0) && operand(1);
+  case Opcode::SMax:
+  case Opcode::UMin:
+    return operand(0) || operand(1);
   default:
     return false;
   }
@@ -449,7 +455,27 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
     return replace(f, op, CompareSelect, if_true == if_false ? getInt(f, f[op].type, if_true) : cond);
   }
 
-  if (isSigned(p) && sc >= 0 && (isBinary(def.opc) || def.opc == Opcode::Call) &&
+  // min (z, d) < c => z < c || d < c, and min (z, d) > c => z > c && d > c. The same for max with the other direction.
+  if (isMinMax(def.opc) && f[f.operand(x, 1)].opc == Opcode::ConstInt) {
+    const OpId z = f.operand(x, 0), d = f.operand(x, 1);
+    const Pred q = predOf(def.opc);
+    if (isEquality(p)) {
+      // simplify() knows the result if no number has it.
+      if (c == f.constBits(d)) // min (z, d) != d => z < d
+        return compare(CompareMinMax, p == Pred::NE ? q : invertPred(q), z, c);
+      if (evaluate(q, c, f.constBits(d), bits))
+        return compare(CompareMinMax, p, z, c);
+      return replace(f, op, CompareMinMax, getInt(f, f[op].type, p == Pred::NE));
+    }
+    if (isSigned(p) == isSigned(q)) {
+      const bool is_or = p == q, of_constant = evaluate(p, f.constBits(d), c, bits);
+      if (of_constant == is_or)
+        return replace(f, op, CompareMinMax, getInt(f, f[op].type, of_constant));
+      return compare(CompareMinMax, p, z, c);
+    }
+  }
+
+  if (isSigned(p) && sc >= 0 && (isBinary(def.opc) || isMinMax(def.opc) || def.opc == Opcode::Call) &&
       !(possibleBits(f, m, x) >> (bits - 1) & 1))
     return compare(CompareUnsigned, toUnsigned(p), x, c);
   if (!isBinary(def.opc))
@@ -628,6 +654,8 @@ bool InstCombine::foldSelect(Func &f, OpId op) {
     if (f[x].opc == Opcode::ConstInt && f.constBits(x) && foldRangeTests(f, op, cond, y, false))
       return true;
   }
+  if (foldToMinMax(f, op))
+    return true;
   if (f[x].opc != Opcode::ConstInt || f[y].opc != Opcode::ConstInt)
     return false;
   uint64_t a = f.constBits(x), b = f.constBits(y);
@@ -640,6 +668,101 @@ bool InstCombine::foldSelect(Func &f, OpId op) {
     return change(f, op, SelectBool, Opcode::SExt, 0, {cond});
   if (!a && b == 1)
     return change(f, op, SelectBool, Opcode::ZExt, 0, {insertNot(f, op, cond)});
+  return false;
+}
+
+// select (x < y), x, y => min (x, y)
+// select (x < c), x, c - 1 => min (x, c - 1)
+// select (x < y), ext x, ext y => ext (min (x, y))
+bool InstCombine::foldToMinMax(Func &f, OpId op) {
+  const OpId cond = f.operand(op, 0);
+  OpId a = f.operand(op, 1), b = f.operand(op, 2);
+  if (f[cond].opc != Opcode::ICmp || !isInt(f[op].type) || f.attachments[op].meta || isEquality(getPred(f[cond])))
+    return false;
+  // The select is x if x p y, or else `other`.
+  Pred p = getPred(f[cond]);
+  OpId x = f.operand(cond, 0), y = f.operand(cond, 1);
+  const TypeId type = f[x].type;
+  if (!isInt(type) || width(f, x) == 1)
+    return false;
+  const unsigned bits = width(f, x);
+  const Opcode ext = type == f[op].type ? Opcode::Dead : isSigned(p) ? Opcode::SExt : Opcode::ZExt;
+  if (ext != Opcode::Dead)
+    for (OpId *v : {&a, &b}) {
+      if (f[*v].opc == ext && f[f.operand(*v, 0)].type == type)
+        *v = f.operand(*v, 0);
+      else if (f[*v].opc == Opcode::ConstInt &&
+               (ext == Opcode::ZExt ? f.constBits(*v) <= lowBits(bits)
+                                    : fitsSigned(signExtend(f.constBits(*v), width(f, op)), bits)))
+        *v = getInt(f, type, f.constBits(*v));
+      else
+        return false;
+    }
+  if (isConstant(f[x].opc))
+    std::swap(x, y), p = swapPred(p);
+  // max (min (x, d), c) after CompareMinMax: select (x > c), min (x, d), c
+  for (OpId v : {a, b})
+    if (a != x && b != x && isMinMax(f[v].opc) && f.operand(v, 0) == x && f[y].opc == Opcode::ConstInt &&
+        f[f.operand(v, 1)].opc == Opcode::ConstInt && isSigned(p) == isSigned(predOf(f[v].opc))) {
+      const Pred q = predOf(f[v].opc);
+      const bool is_or = p == q || p == flipStrictness(q);
+      if (evaluate(p, f.constBits(f.operand(v, 1)), f.constBits(y), bits) != is_or)
+        x = v;
+    }
+  OpId other = b;
+  if (a != x) {
+    if (b != x)
+      return false;
+    other = a, p = invertPred(p);
+  }
+  const Pred strict = p == Pred::ULE || p == Pred::UGE || p == Pred::SLE || p == Pred::SGE ? flipStrictness(p) : p;
+  if (other != y) {
+    // x < c is x <= c - 1, and x <= c is x < c + 1. simplify() has dealt with a c for which that wraps.
+    if (f[y].opc != Opcode::ConstInt || f[other].opc != Opcode::ConstInt)
+      return false;
+    const bool is_less = strict == Pred::ULT || strict == Pred::SLT;
+    const uint64_t c = f.constBits(y), next = (is_less == (p == strict) ? c - 1 : c + 1) & lowBits(bits);
+    if (f.constBits(other) != next)
+      return false;
+  }
+  const Opcode opc = strict == Pred::SLT   ? Opcode::SMin
+                     : strict == Pred::SGT ? Opcode::SMax
+                     : strict == Pred::ULT ? Opcode::UMin
+                                           : Opcode::UMax;
+  if (ext == Opcode::Dead)
+    return change(f, op, MinMax, opc, 0, {x, other});
+  return change(f, op, MinMax, ext, 0, {f.insert(op, opc, type, 0, {x, other})});
+}
+
+bool InstCombine::foldMinMax(Func &f, OpId op) {
+  const Op def = f[op];
+  const OpId x = f.operand(op, 0), y = f.operand(op, 1);
+  if (!isInt(def.type))
+    return false;
+  if (isConstant(f[x].opc) && !isConstant(f[y].opc))
+    return change(f, op, ConstantRight, def.opc, 0, {y, x});
+  const bool is_constant = f[y].opc == Opcode::ConstInt;
+  // simplify() has dealt with a constant that does not matter.
+  if (is_constant && f[x].opc == def.opc && f[f.operand(x, 1)].opc == Opcode::ConstInt)
+    return change(f, op, MinMaxConstant, def.opc, 0, {f.operand(x, 0), y});
+  const bool is_signed = def.opc == Opcode::SMin || def.opc == Opcode::SMax;
+  const Opcode unsigned_opc = is_signed ? Opcode(int(def.opc) + 2) : def.opc;
+  if (const Opcode ext = f[x].opc; isExt(ext) && isInt(f[f.operand(x, 0)].type) && f.hasOneUse(x)) {
+    const OpId a = f.operand(x, 0);
+    const unsigned small = width(f, a);
+    OpId b = OpId::None;
+    if (f[y].opc == ext && f[f.operand(y, 0)].type == f[a].type)
+      b = f.operand(y, 0);
+    else if (is_constant && (ext == Opcode::ZExt ? f.constBits(y) <= lowBits(small)
+                                                 : fitsSigned(signExtend(f.constBits(y), width(f, op)), small)))
+      b = getInt(f, f[a].type, f.constBits(y));
+    if (b != OpId::None && small > 1) {
+      const OpId narrow = f.insert(op, ext == Opcode::ZExt ? unsigned_opc : def.opc, f[a].type, 0, {a, b});
+      return change(f, op, MinMaxExtended, ext, 0, {narrow});
+    }
+  }
+  if (is_signed && isNonNegative(f, y) && isNonNegative(f, x))
+    return change(f, op, MinMaxUnsigned, unsigned_opc, 0, {x, y});
   return false;
 }
 
@@ -894,6 +1017,11 @@ bool InstCombine::fold(Func &f, OpId op) {
     return foldICmp(f, op);
   case Opcode::Select:
     return foldSelect(f, op);
+  case Opcode::SMin:
+  case Opcode::SMax:
+  case Opcode::UMin:
+  case Opcode::UMax:
+    return foldMinMax(f, op);
   case Opcode::GEP:
     return foldGEP(f, op);
   case Opcode::Call:

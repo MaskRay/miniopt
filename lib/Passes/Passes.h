@@ -304,11 +304,17 @@ class GVN : Pass {
     ValueRange is_true, is_false;
     Comparison(Pred p, uint64_t c, unsigned bits)
         : pred(p), c(c), bits(bits), is_true(p, c, bits), is_false(invertPred(p), c, bits) {}
+    // Whether, if the result for x is `result`, it is also that for all v with v p x.
+    bool holdsBeyond(int result, Pred p) const {
+      const ValueRange &r = result ? is_true : is_false;
+      const bool is_less = p == Pred::ULT || p == Pred::ULE || p == Pred::SLT || p == Pred::SLE;
+      const uint64_t least = isSigned(p) ? 1ull << (bits - 1) : 0;
+      return (is_less ? r.begin : (r.begin + r.size) & r.mask) == least;
+    }
   };
   int decide(OpId x, const ValueRange &is_true, const ValueRange &is_false, uint32_t block) const;
   int decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, unsigned depth = 3) const;
-  int decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds, uint32_t block,
-               unsigned depth = 2) const;
+  int decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds) const;
   OpId decide(Func &f, OpId op, uint32_t block);
   void addEntries(const Func &f);
   OpId conditionOf(Func &f, OpId op, uint32_t block);
@@ -362,6 +368,8 @@ private:
   bool foldICmpConstant(Func &f, OpId op);
   bool foldRangeTests(Func &f, OpId op, OpId a, OpId b, bool is_and);
   bool foldSelect(Func &f, OpId op);
+  bool foldToMinMax(Func &f, OpId op);
+  bool foldMinMax(Func &f, OpId op);
   bool foldGEP(Func &f, OpId op);
   bool splitOffset(Func &f, OpId op);
   bool foldPhi(Func &f, OpId op);

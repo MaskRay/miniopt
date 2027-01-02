@@ -13,7 +13,7 @@ int isImplied(const Func &f, OpId b, OpId a, bool is_true);
 
 inline bool isCommutative(Opcode opc) {
   return opc == Opcode::Add || opc == Opcode::Mul || opc == Opcode::And || opc == Opcode::Or || opc == Opcode::Xor ||
-         opc == Opcode::FAdd || opc == Opcode::FMul;
+         opc == Opcode::FAdd || opc == Opcode::FMul || isMinMax(opc);
 }
 
 // Flags of a GEP that adds the constant offsets of two.

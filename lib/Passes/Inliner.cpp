@@ -78,6 +78,11 @@ int Inliner::costOf(const Func &f, OpId op) const {
   case Opcode::PtrToAddr:
   case Opcode::IntToPtr:
     return 0;
+  case Opcode::SMin:
+  case Opcode::SMax:
+  case Opcode::UMin:
+  case Opcode::UMax:
+    return 2 * inst_cost;
   case Opcode::ZExt:
     return m.types[def.type].bits == 64 && m.types[f[f.operand(op, 0)].type].bits == 32 ? 0 : inst_cost;
   case Opcode::GEP:

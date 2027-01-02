@@ -40,6 +40,12 @@ uint32_t LoopVectorize::cost(const Func &f, OpId op, uint32_t lanes) const {
     bool is_unsigned = p >= Pred::UGT && p <= Pred::ULE;
     return p == Pred::EQ || p == Pred::NE ? by_width(1, 1, 1, 3) : by_width(1, 1, 1, 7) + 2 * n * is_unsigned;
   }
+  case Opcode::SMin:
+  case Opcode::SMax:
+  case Opcode::UMin:
+  case Opcode::UMax:
+    // A comparison and a select.
+    return is_vector ? by_width(1, 1, 1, 7) + 2 * n * !isSigned(predOf(def.opc)) + 3 * n : 2;
   case Opcode::FCmp:
     return is_vector ? regs(bits_of(f.operand(op, 0))) : 1;
   case Opcode::Select: {

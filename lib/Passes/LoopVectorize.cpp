@@ -112,6 +112,16 @@ bool LoopVectorize::feedsOnlyPhi(const Func &f, const Reduction &r) const {
 
 // Whether `r` is the least or the greatest of its start and other numbers.
 bool LoopVectorize::findMinMax(const Func &f, Reduction &r) const {
+  if (isMinMax(f[r.next].opc)) {
+    const OpId x = f.operand(r.next, 0), y = f.operand(r.next, 1);
+    if ((x == r.phi) == (y == r.phi) || !feedsOnlyPhi(f, r))
+      return false;
+    for (UseRef u : f.uses(r.phi))
+      if (u.user != r.next)
+        return false;
+    r.join = Opcode::Select, r.keeps = predOf(f[r.next].opc);
+    return true;
+  }
   if (f[r.next].opc != Opcode::Select)
     return false;
   OpId cmp = f.operand(r.next, 0), x = f.operand(r.next, 1);
@@ -447,7 +457,7 @@ bool LoopVectorize::canWiden(const Func &f, OpId op) const {
   case Opcode::Phi:
     return m.types[def.type].bits > 1;
   default:
-    if (!isBinary(def.opc) && !isCast(def.opc))
+    if (!isBinary(def.opc) && !isCast(def.opc) && !isMinMax(def.opc))
       return false;
   }
   return std::ranges::all_of(f.operands(op), [&](OpId v) { return is_element(f[v].type); });
@@ -877,8 +887,8 @@ OpId LoopVectorize::reduce(Func &f, const Reduction &r) {
   const Op next = f[r.next];
   unsigned flags = m.types[next.type].kind != TypeKind::Float ? 0 : next.opc == Opcode::Select ? 1 : next.flags;
   auto join = [&](OpId x, OpId y) {
-    if (r.join != Opcode::Select)
-      return emit(f, middle, r.join, type, flags, {x, y});
+    if (r.join != Opcode::Select || isMinMax(next.opc))
+      return emit(f, middle, isMinMax(next.opc) ? next.opc : r.join, type, flags, {x, y});
     OpId keeps;
     if (m.types[next.type].kind == TypeKind::Float)
       keeps = emit(f, middle, Opcode::FCmp, m.getVectorType(m.getIntType(1), width),

@@ -330,6 +330,13 @@ int main(int argc, char **argv) {
       cores[i].setArena(pool.arena(thread));
       run_on(contexts[thread], i, num_early, passes.size());
     });
+  if (!reason)
+    pool.parallelFor(cores.size(), [&](unsigned thread, uint32_t i) {
+      if (is_dead[i])
+        return;
+      cores[i].setArena(pool.arena(thread));
+      expandMinMax(cores[i], info);
+    });
   bench::Sample run = c.stop();
   if (options.sample_rss)
     rss_peak = rss.stop();

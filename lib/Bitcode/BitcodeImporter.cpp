@@ -934,7 +934,13 @@ OpId BitcodeImporter::createCall(const Inst &i, BlockId at) {
   c.is_freestanding = is_freestanding;
   c.is_invoke = is_invoke;
   unsigned flags = !is_invoke && convention >> CallTail & 1 ? Tail : 0;
-  OpId call = create(is_invoke ? Opcode::Invoke : Opcode::Call, i, at, flags, callId(c));
+  const uint32_t call_id = callId(c);
+  if (const Intrinsic kind = b.info.calls[call_id].kind;
+      kind >= Intrinsic::SMin && kind <= Intrinsic::UMax && b.info.types[TypeId(i.type)].kind == TypeKind::Int) {
+    operands.shrink(2);
+    return create(Opcode(int(Opcode::SMin) + int(kind) - int(Intrinsic::SMin)), i, at);
+  }
+  OpId call = create(is_invoke ? Opcode::Invoke : Opcode::Call, i, at, flags, call_id);
   if (uint32_t callee = calleeOf(*out, b.info, call); callee != ~0u)
     out->addImportedCallee(callee);
   OperandRange operands = out->operands(call);

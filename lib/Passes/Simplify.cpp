@@ -87,16 +87,18 @@ struct Simplifier {
   uint64_t takeOffset(OpId &ptr);
   uint64_t objectSize(OpId v) const;
   OpId compareOffsets(TypeId t, Pred p, OpId x, OpId y);
-  OpId simplifyICmp(OpId op);
+  // The attribute is for those that simplify() calls most often. Otherwise clang stops inlining them as it grows.
+  [[gnu::always_inline]] OpId simplifyICmp(OpId op);
   OpId simplifySelect(OpId op);
+  OpId simplifyMinMax(OpId op);
   OpId simplifyFloat(OpId op);
   OpId simplifyFCmp(OpId op);
-  OpId simplifyGEP(OpId op);
+  [[gnu::always_inline]] OpId simplifyGEP(OpId op);
   OpId simplifyExtractElement(OpId op);
   OpId simplifyExtractValue(OpId op);
   OpId simplifyOverflow(OpId op);
-  OpId simplifyPhi(OpId op);
-  OpId simplifyLoad(OpId op);
+  [[gnu::always_inline]] OpId simplifyPhi(OpId op);
+  [[gnu::always_inline]] OpId simplifyLoad(OpId op);
   OpId simplifyBits(OpId op);
   OpId simplifyCall(OpId op);
   std::span<const uint8_t> getData(OpId ptr) const { return constantData(f, m, ptr); }
@@ -394,6 +396,14 @@ uint64_t possibleBits(const Func &f, const ModuleInfo &m, OpId v, unsigned depth
     return of_operand(0) | of_operand(1);
   case Opcode::Select:
     return of_operand(1) | of_operand(2);
+  case Opcode::SMin:
+  case Opcode::SMax:
+  case Opcode::UMax:
+    return of_operand(0) | of_operand(1);
+  case Opcode::UMin: {
+    const uint64_t x = of_operand(0), y = of_operand(1);
+    return (x | y) & lowBits(std::min(std::bit_width(x), std::bit_width(y)));
+  }
   case Opcode::Add: {
     uint64_t x = of_operand(0), y = of_operand(1), either = x | y;
     // One more bit for the carry.
@@ -671,6 +681,50 @@ OpId Simplifier::simplifySelect(OpId op) {
   return OpId::None;
 }
 
+OpId Simplifier::simplifyMinMax(OpId op) {
+  const Opcode opc = f[op].opc;
+  const bool is_signed = isSigned(predOf(opc)), is_min = opc == Opcode::SMin || opc == Opcode::UMin;
+  // The same with the other direction: min and max.
+  const Opcode other = Opcode(int(opc) + (is_min ? 1 : -1));
+  OpId x = f.operand(op, 0), y = f.operand(op, 1);
+  if (x == y)
+    return x;
+  for (uint32_t i = 0; i != 2; ++i, std::swap(x, y))
+    if ((f[x].opc == opc || f[x].opc == other) && contains(f.operands(x), y))
+      return f[x].opc == opc ? x : y; // min (min (a, b), b) => min (a, b), min (max (a, b), b) => b
+  if (!isInteger(op))
+    return OpId::None;
+  if (isInt(x))
+    std::swap(x, y);
+  if (!isInt(y))
+    return OpId::None;
+  const unsigned bits = m.types[f[op].type].bits;
+  const uint64_t c = f.constBits(y), mask = lowBits(bits);
+  auto wins = [&](uint64_t a, uint64_t b) { return evaluate(predOf(opc), a, b, bits); };
+  if (isInt(x))
+    return wins(c, f.constBits(x)) ? y : x;
+  // No number is less than the first, or greater than the last.
+  const uint64_t least = is_signed ? 1ull << (bits - 1) : 0, greatest = ~least & mask;
+  if (c == (is_min ? least : greatest))
+    return y;
+  if (c == (is_min ? greatest : least))
+    return x;
+  // min (min (a, c1), c2) => min (a, c1) if c1 <= c2, and max (min (a, c1), c2) => c2 if c1 <= c2
+  if ((f[x].opc == opc || f[x].opc == other) && isInt(f.operand(x, 1))) {
+    const uint64_t d = f.constBits(f.operand(x, 1));
+    if (f[x].opc == opc ? !wins(c, d) : !wins(d, c))
+      return f[x].opc == opc ? x : y;
+  }
+  // x is between 0 and `possible`.
+  if (const uint64_t possible = possibleBits(f, m, x); !is_signed || !(possible >> (bits - 1) & 1)) {
+    if (!wins(c, possible) && !wins(c, 0))
+      return x;
+    if (!wins(possible, c) && !wins(0, c))
+      return y;
+  }
+  return OpId::None;
+}
+
 std::span<const uint8_t> constantData(const Func &f, const ModuleInfo &m, OpId ptr) {
   if (f[ptr].opc != Opcode::ConstSymbol)
     return {};
@@ -813,6 +867,11 @@ OpId simplify(Func &f, const ModuleInfo &m, OpId op) {
     return s.simplifyICmp(op);
   case Opcode::Select:
     return s.simplifySelect(op);
+  case Opcode::SMin:
+  case Opcode::SMax:
+  case Opcode::UMin:
+  case Opcode::UMax:
+    return s.simplifyMinMax(op);
   case Opcode::FCmp:
     return s.simplifyFCmp(op);
   case Opcode::GEP:

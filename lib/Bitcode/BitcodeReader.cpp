@@ -1054,7 +1054,11 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
       {"llvm.ctpop", Intrinsic::Ctpop},
       {"llvm.bswap", Intrinsic::Bswap},
       {"llvm.fshl", Intrinsic::Fshl},
-      {"llvm.fshr", Intrinsic::Fshr}};
+      {"llvm.fshr", Intrinsic::Fshr},
+      {"llvm.smin", Intrinsic::SMin},
+      {"llvm.smax", Intrinsic::SMax},
+      {"llvm.umin", Intrinsic::UMin},
+      {"llvm.umax", Intrinsic::UMax}};
   static constexpr std::pair<std::string_view, Intrinsic> mem_intrinsics[] = {
       {"llvm.memcpy", Intrinsic::Memcpy}, {"llvm.memmove", Intrinsic::Memmove}, {"llvm.memset", Intrinsic::Memset}};
   // A longer name that starts with another one comes behind it.
