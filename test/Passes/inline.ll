@@ -1475,6 +1475,21 @@ d:
   ret i32 0
 }
 
+; A cast costs nothing, but SROA needs the constant.
+define internal void @fill_byte(ptr %0, i32 %1) {
+  %c = trunc i32 %1 to i8
+  call void @llvm.memset.p0.i64(ptr %0, i8 %c, i64 20, i1 false)
+  ret void
+}
+; CHECK-LABEL: @fills_byte(
+; CHECK-NEXT:    call void @llvm.memset.p0.i64(ptr %0, i8 1, i64 20, i1 false)
+; CHECK-NEXT:    ret void
+define void @fills_byte(ptr %0) {
+  call void @fill_byte(ptr %0, i32 257)
+  ret void
+}
+declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)
+
 ; CHECK: attributes #[[#NULL]] = { null_pointer_is_valid }
 ; CHECK-DAG:   [[B]] = !DILocation(line: 12, scope: !{{[0-9]+}}, inlinedAt: [[AT:![0-9]+]])
 ; CHECK-DAG:   [[LOOP]] = distinct !{[[LOOP]], [[S:![0-9]+]], [[E:![0-9]+]], [[P:![0-9]+]]}

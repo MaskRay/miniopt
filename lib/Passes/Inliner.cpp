@@ -113,7 +113,7 @@ int Inliner::costBelow(const Func &f, BlockId b) const {
 
 // Uses costs_before of the same function.
 InlineSummary::Saving Inliner::savingOf(const Func &f, OpId arg) {
-  InlineSummary::Saving s = {0, 0};
+  InlineSummary::Saving s = {0, 0, false};
   if (m.types[f[arg].type].kind == TypeKind::Ptr) {
     // The accesses to a slot go away if its address is used for nothing else.
     worklist.clear();
@@ -151,6 +151,7 @@ InlineSummary::Saving Inliner::savingOf(const Func &f, OpId arg) {
         if (!std::ranges::all_of(ops, is_known))
           continue;
         marks[u.user] = mark;
+        s.has_folds = true;
         s.if_constant += costOf(f, u.user);
         worklist.push(temp, u.user);
       } else if (isCall(user.opc)) {
@@ -158,6 +159,7 @@ InlineSummary::Saving Inliner::savingOf(const Func &f, OpId arg) {
           s.if_constant += indirect_call_bonus;
       } else if ((user.opc == Opcode::CondBr || user.opc == Opcode::Switch) && !u.n) {
         marks[u.user] = mark;
+        s.has_folds = true;
         s.if_constant += costOf(f, u.user);
         // The successor that costs least stays.
         int size = 0, kept = INT_MAX;
@@ -504,7 +506,7 @@ void Inliner::inlineCall(Func &f, const Site &site, uint32_t callee, const Inlin
   }
 
   for (uint32_t i = 0; i != g.num_args && !is_evaluated; ++i)
-    if (isConstant(f[f.operand(call, i)].opc) && s.savings[i].if_constant)
+    if (isConstant(f[f.operand(call, i)].opc) && s.savings[i].has_folds)
       is_evaluated = evaluate(f, call, g, s, 0, INT_MAX);
 
   // Where the callee returns to, and which predecessor of it is the call.

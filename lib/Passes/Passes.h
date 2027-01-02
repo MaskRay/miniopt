@@ -578,6 +578,8 @@ struct InlineSummary {
     // At most, as it depends on the constant.
     int if_constant;
     int if_slot;
+    // Whether the constant may fold an op, also one without a cost, such as a cast.
+    bool has_folds;
   };
   struct Site {
     OpId call;
