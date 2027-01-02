@@ -1077,6 +1077,8 @@ CallInfo Bitcode::getCallInfo(const Call &c) const {
     auto is_type = [&](std::initializer_list<uint32_t> expected) { return std::ranges::equal(type, expected); };
     if (name == "strlen" && is_type({0, int64_type, ptr_type}))
       i.kind = Intrinsic::Strlen;
+    else if (name == "strnlen" && is_type({0, int64_type, ptr_type, int64_type}))
+      i.kind = Intrinsic::Strnlen;
     else if (name == "strcpy" && is_type({0, ptr_type, ptr_type, ptr_type}))
       i.kind = Intrinsic::Strcpy;
     else if (name == "strcmp" && is_type({0, int32_type, ptr_type, ptr_type}))

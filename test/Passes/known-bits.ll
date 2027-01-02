@@ -656,3 +656,23 @@ define void @compare_shifts(i32 %0, ptr %1) {
   store volatile i1 %c6, ptr %1
   ret void
 }
+
+; No string is longer than half of the address space.
+; CHECK-LABEL: @string_lengths(
+; CHECK:         [[D:%.*]] = icmp ugt i64 %{{.*}}, -2
+; CHECK-NEXT:    call void @four(i1 false, i1 true, i1 false, i1 [[D]])
+define void @string_lengths(ptr %0, i64 %1) {
+  %a = call i64 @strlen(ptr %0)
+  %b = call i64 @strnlen(ptr %0, i64 %1)
+  %c = call i64 @other(ptr %0)
+  %a1 = icmp eq i64 %a, -1
+  %b1 = icmp sgt i64 %b, -1
+  %b2 = icmp ugt i64 %b, -2
+  %c1 = icmp ugt i64 %c, -2
+  call void @four(i1 %a1, i1 %b1, i1 %b2, i1 %c1)
+  ret void
+}
+declare i64 @strlen(ptr)
+declare i64 @strnlen(ptr, i64)
+declare i64 @other(ptr)
+declare void @four(i1, i1, i1, i1)

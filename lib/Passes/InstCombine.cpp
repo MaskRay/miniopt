@@ -117,6 +117,11 @@ uint64_t InstCombine::possibleBits(const Func &f, OpId v, unsigned depth) const 
     if (uint64_t c = shift(); c != ~0ull)
       return uint64_t(signExtend(of_operand(0), bits) >> c) & all;
     return all;
+  case Opcode::Call: {
+    // No object is larger than half of the address space.
+    const Intrinsic kind = m.calls[def.extra].kind;
+    return kind == Intrinsic::Strlen || kind == Intrinsic::Strnlen ? all >> 1 : all;
+  }
   default:
     return all;
   }
@@ -510,7 +515,7 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
     return replace(f, op, CompareSelect, if_true == if_false ? getInt(f, f[op].type, if_true) : cond);
   }
 
-  if (!isBinary(def.opc))
+  if (!isBinary(def.opc) && def.opc != Opcode::Call)
     return false;
   const uint64_t possible = possibleBits(f, x);
   if (isEquality(p) && (c & ~possible))
@@ -521,6 +526,8 @@ bool InstCombine::foldICmpConstant(Func &f, OpId op) {
     return replace(f, op, CompareBits, getInt(f, f[op].type, if_zero));
   if (isSigned(p) && sc >= 0 && signExtend(possible, bits) >= 0)
     return compare(CompareUnsigned, toUnsigned(p), x, c);
+  if (def.opc == Opcode::Call)
+    return false;
   OpId a = f.operand(x, 0), b = f.operand(x, 1);
   bool has_const = f[b].opc == Opcode::ConstInt;
   uint64_t d = has_const ? f.constBits(b) : 0;

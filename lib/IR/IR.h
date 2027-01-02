@@ -184,6 +184,7 @@ enum class Intrinsic : uint8_t {
   // Functions of the C library; pow is the one with double.
   Pow,
   Strlen,
+  Strnlen,
   Strcpy,
   Strcmp,
   Strncmp,
