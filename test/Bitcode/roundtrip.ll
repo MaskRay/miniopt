@@ -27,7 +27,7 @@ define i32 @integer(i32 %a, i32 %b) {
   %10 = ashr i32 %9, 3
   %11 = and i32 %10, 255
   %12 = or disjoint i32 %11, 256
-  %13 = xor i32 %12, undef
+  %13 = xor i32 %12, poison
   %14 = freeze i32 %13
   %15 = icmp samesign ult i32 %14, poison
   %16 = icmp sge i32 %14, %a

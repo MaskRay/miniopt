@@ -769,8 +769,16 @@ OpId BitcodeImporter::constantOp(uint32_t value) {
     break;
   case Poison:
     return out->getConst(Opcode::ConstPoison, type, 0);
-  case Undef:
-    return out->getConst(Opcode::ConstUndef, type, 0);
+  case Undef: {
+    // undef => freeze poison, in the entry block for all uses of `value`
+    const OpId poison = out->getConst(Opcode::ConstPoison, type, 0), first = out->first(BlockId(0));
+    const OpId freeze = out->create(Opcode::Freeze, type, 0, {&poison, 1});
+    if (first == OpId::None)
+      out->append(BlockId(0), freeze);
+    else
+      out->insertBefore(first, freeze);
+    return freeze;
+  }
   case ConstInteger:
     if (info.kind == TypeKind::Int)
       return out->getConst(Opcode::ConstInt, type, uint64_t(decodeSigned(f[0])) & lowBits(info.bits));
