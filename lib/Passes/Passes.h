@@ -550,7 +550,7 @@ class SwitchToLookup : Pass {
     uint64_t constant;
     uint32_t way;
   };
-  enum Form { Same, Linear, Bits, Array };
+  enum Form { Same, Linear, Bits, Array, Addresses };
   // How the value of a phi depends on the index.
   struct Lookup {
     OpId phi;
@@ -560,9 +560,11 @@ class SwitchToLookup : Pass {
     // Linear: base + index * factor. Bits: base + bits [index * width, (index + 1) * width) of `factor`.
     uint64_t base, factor;
     unsigned width;
-    // Array: the variable, and whether its elements of `width` bits are signed.
+    // Array: the variable, and whether its elements of `width` bits are signed. Addresses: the table.
     uint32_t symbol;
     bool is_signed;
+    // Addresses: some entry is null.
+    bool has_null;
   };
 
   OpId x;
@@ -588,6 +590,7 @@ class SwitchToLookup : Pass {
   uint32_t findDefault(const Func &f);
   OpId valueOf(const Func &f, OpId phi, const Case *c) const;
   bool findLookup(const Func &f, OpId phi, uint32_t size);
+  bool findAddresses(const Func &f, OpId phi, uint32_t size);
   bool findLookups(const Func &f, uint64_t last, unsigned shift, bool is_unreachable);
   OpId emit(Func &f, OpId before, const Lookup &x, OpId index);
   bool replace(Func &f);

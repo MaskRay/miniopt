@@ -524,7 +524,7 @@ uint32_t ModuleInfo::getMemIntrinsic(Intrinsic kind, unsigned dst_align, unsigne
 uint32_t ModuleInfo::getConstantData(std::span<const uint8_t> data, unsigned log_align) {
   std::lock_guard lock(constant_data_mutex);
   for (uint32_t i = symbols.size(); i-- && symbols[i].created;)
-    if (symbols[i].size == data.size() && symbols[i].align == log_align &&
+    if (symbols[i].data && symbols[i].size == data.size() && symbols[i].align == log_align &&
         !memcmp(symbols[i].data, data.data(), data.size()))
       return i;
   getBytesType(data.size());
@@ -535,6 +535,28 @@ uint32_t ModuleInfo::getConstantData(std::span<const uint8_t> data, unsigned log
   s.align = log_align;
   s.size = data.size();
   s.data = copy;
+  return symbols.push(s);
+}
+
+uint32_t ModuleInfo::getRelativeTable(std::span<const RelativeAddress> entries) {
+  std::lock_guard lock(constant_data_mutex);
+  for (uint32_t i = symbols.size(); i-- && symbols[i].created;) {
+    const SymbolInfo &s = symbols[i];
+    uint32_t j = 0;
+    while (s.num_addresses == entries.size() && j != entries.size() &&
+           relative_addresses[s.first_address + j] == entries[j])
+      ++j;
+    if (j == entries.size())
+      return i;
+  }
+  SymbolInfo s{};
+  s.is_object = s.is_non_null = s.is_constant = s.created = true;
+  s.align = 2;
+  s.size = 4 * entries.size();
+  s.first_address = relative_addresses.size();
+  s.num_addresses = entries.size();
+  for (const RelativeAddress &a : entries)
+    relative_addresses.push(a);
   return symbols.push(s);
 }
 

@@ -1321,25 +1321,68 @@ void Bitcode::addPassVariables(std::span<const Func> cores, const Vec<bool> &is_
               n = created_variables.push(def.extra);
 }
 
+void Bitcode::addPassConstants() {
+  const uint32_t num = created_variables.size(), first = numValues() + num;
+  auto add = [&](uint32_t type, uint32_t code, std::initializer_list<uint64_t> fields) -> uint64_t {
+    return first + pass_constants.push({type, code, pass_constant_fields.append(fields)});
+  };
+  // The initializers come first.
+  for (uint32_t symbol : created_variables) {
+    const SymbolInfo &s = info.symbols[symbol];
+    if (s.num_addresses)
+      add(addType(ArrayType, {s.num_addresses, int32_type}), Aggregate, {});
+    else
+      add(numberOf(info.getBytesType(s.size)), Data, {});
+  }
+  // trunc (sub (ptrtoint (symbol + offset), ptrtoint table))
+  enum : uint64_t { TruncCast = 0, PtrToIntCast = 9, SubOperator = 1 };
+  OwnedVec<uint64_t> entries;
+  for (uint32_t i = 0; i != num; ++i) {
+    const SymbolInfo &s = info.symbols[created_variables[i]];
+    if (!s.num_addresses)
+      continue;
+    const uint64_t table = add(int64_type, CECast, {PtrToIntCast, ptr_type, numValues() + i});
+    entries.clear();
+    for (uint32_t j = 0; j != s.num_addresses; ++j) {
+      const ModuleInfo::RelativeAddress a = info.relative_addresses[s.first_address + j];
+      if (a.symbol == none) {
+        entries.push(add(int32_type, Null, {}));
+        continue;
+      }
+      uint64_t target = a.symbol;
+      if (a.offset) {
+        const uint64_t offset = add(int64_type, ConstInteger, {encodeSigned(a.offset)});
+        target = add(ptr_type, CEGEP, {int8_type, 0, ptr_type, target, int64_type, offset});
+      }
+      const uint64_t address = add(int64_type, CECast, {PtrToIntCast, ptr_type, target});
+      const uint64_t distance = add(int64_type, CEBinop, {SubOperator, address, table});
+      entries.push(add(int32_type, CECast, {TruncCast, int64_type, distance}));
+    }
+    pass_constants[i].fields = pass_constant_fields.append(entries);
+  }
+}
+
 // Writes private constants without a name, and their initializers.
 void Bitcode::writePassVariables(BitWriter &out) {
   const uint32_t num = created_variables.size();
-  auto type_of = [&](const SymbolInfo &s) { return numberOf(info.getBytesType(s.size)); };
   for (uint32_t i = 0; i != num; ++i) {
-    const SymbolInfo &s = info.symbols[created_variables[i]];
-    const uint64_t initializer = numValues() + num + i;
+    const uint64_t initializer = numValues() + num + i, align = info.symbols[created_variables[i]].align;
     // The name, the type, constant and with an explicit type, private linkage, the alignment, unnamed_addr.
-    out.writeRecord(GlobalVar, {0, 0, type_of(s), 3, initializer + 1, 9, uint64_t(s.align) + 1, 0, 0, 0, 1});
+    out.writeRecord(GlobalVar, {0, 0, pass_constants[i].type, 3, initializer + 1, 9, align + 1, 0, 0, 0, 1});
   }
   out.enter(ConstantsBlock, 4);
   OwnedVec<uint64_t> f;
-  for (uint32_t symbol : created_variables) {
-    const SymbolInfo &s = info.symbols[symbol];
+  for (uint32_t i = 0; i != pass_constants.size(); ++i) {
+    const Constant &c = pass_constants[i];
     f.clear();
-    for (uint64_t j = 0; j != s.size; ++j)
-      f.push(s.data[j]);
-    out.writeRecord(SetType, {type_of(s)});
-    out.writeRecord(Data, f);
+    f.append(pass_constant_fields.slice(c.fields));
+    if (c.code == Data) {
+      const SymbolInfo &s = info.symbols[created_variables[i]];
+      for (uint64_t j = 0; j != s.size; ++j)
+        f.push(s.data[j]);
+    }
+    out.writeRecord(SetType, {c.type});
+    out.writeRecord(c.code, f);
   }
   out.exit();
 }
@@ -1497,6 +1540,7 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   addPassTypes();
   addPassCalls();
   addPassVariables(cores, is_dead);
+  addPassConstants();
   std::vector<BitcodeExporter> exporters;
   for (unsigned i = 0; i != pool.size(); ++i)
     exporters.emplace_back(*this, pool.arena(i).temp);

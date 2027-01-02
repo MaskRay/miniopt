@@ -85,6 +85,7 @@ private:
     bool is_captured = false;
     bool is_externally_initialized = false;
     bool has_gc = false;
+    bool is_dso_local = false, is_thread_local = false;
     uint8_t align;
     uint32_t type, address_space, attributes = 0, comdat = 0, calling_conv = 0, personality = 0, initializer = 0;
     Slice name;
@@ -279,6 +280,12 @@ private:
   // The variables that passes created and the functions use, by their numbers in ModuleInfo::symbols. In the output
   // they follow the values of the file, and then their initializers.
   OwnedVec<uint32_t> created_variables;
+  // The module flag "Code Model" is there.
+  bool has_code_model = false;
+  // Those initializers, and the constants that they need. The fields of the former are empty if SymbolInfo::data has
+  // the contents.
+  OwnedVec<Constant> pass_constants;
+  OwnedVec<uint64_t> pass_constant_fields;
   // The index there of each that a pass created, or none.
   OwnedVec<uint32_t> created_index;
 
@@ -334,6 +341,7 @@ private:
   void addPassTypes();
   void addPassCalls();
   void addPassVariables(std::span<const Func> cores, const Vec<bool> &is_dead);
+  void addPassConstants();
   void writePassVariables(BitWriter &out);
   void copyBlock(BitWriter &out, const Item &i) const;
   uint64_t copyHeader(BitWriter &out, const Item &i) const;
@@ -351,7 +359,7 @@ private:
 
   uint32_t numValues() const { return globals.size() + constants.size(); }
   // The same for the output.
-  uint32_t numOutputValues() const { return numValues() + 2 * created_variables.size(); }
+  uint32_t numOutputValues() const { return numValues() + created_variables.size() + pass_constants.size(); }
   uint32_t firstCreatedSymbol() const { return numValues() + added_constants.size(); }
   const Constant &constant(uint32_t symbol) const {
     return symbol < numValues() ? constants[symbol - globals.size()] : added_constants[symbol - numValues()];

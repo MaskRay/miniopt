@@ -123,10 +123,52 @@ OpId SwitchToLookup::valueOf(const Func &f, OpId phi, const Case *c) const {
   return v;
 }
 
+// Adds a table of addresses for `phi`. Returns false if not all values are null or near.
+bool SwitchToLookup::findAddresses(const Func &f, OpId phi, uint32_t size) {
+  if (!m.has_relative_tables || m.types[f[phi].type].bits != 64)
+    return false;
+  Lookup x{phi, Addresses, OpId::None, 0, 0, 32, 0, false, false};
+  using Address = ModuleInfo::RelativeAddress;
+  Vec<Address> entries;
+  auto read = [&](const Case *c, Address &a) {
+    const OpId v = valueOf(f, phi, c);
+    if (f[v].opc == Opcode::ConstNull) {
+      a = {none, 0};
+      return true;
+    }
+    // Alias analysis takes the result for a pointer that cannot point to an uncaptured variable.
+    if (f[v].opc != Opcode::ConstSymbol || !m.symbols[f[v].extra].is_near || m.symbols[f[v].extra].is_uncaptured)
+      return false;
+    a = {f[v].extra, int32_t(f.symbolOffset(v))};
+    return true;
+  };
+  // No value of `x` has an index without a case if there is no default.
+  Address other_value;
+  if (!read(default_way != none ? nullptr : &cases[0], other_value))
+    return false;
+  entries.assign(temp, size, other_value);
+  for (uint32_t i = 0; i != cases.size(); ++i)
+    if (!read(&cases[i], entries[indices[i]]))
+      return false;
+  for (const Address &a : entries)
+    x.has_null |= a.symbol == none;
+  // The end of an object, also of one without a size, may be the address of the table. The entry would be 0 then.
+  auto is_nonzero = [&](const Address &a) {
+    const SymbolInfo &s = m.symbols[a.symbol];
+    return uint32_t(a.offset) < s.size || (!a.offset && s.function != none);
+  };
+  for (const Address &a : entries)
+    if (x.has_null && a.symbol != none && !is_nonzero(a))
+      return false;
+  x.symbol = m.getRelativeTable(entries);
+  lookups.push(temp, x);
+  return true;
+}
+
 // Adds the cheapest lookup for `phi`. Returns false if its values are not constants.
 bool SwitchToLookup::findLookup(const Func &f, OpId phi, uint32_t size) {
   const TypeInfo &t = m.types[f[phi].type];
-  Lookup x{phi, Same, valueOf(f, phi, &cases[0]), 0, 0, 0, 0, false};
+  Lookup x{phi, Same, valueOf(f, phi, &cases[0]), 0, 0, 0, 0, false, false};
   const bool has_default = default_way != none;
   const OpId default_value = has_default ? valueOf(f, phi, nullptr) : x.value;
   if (default_value == x.value &&
@@ -134,6 +176,8 @@ bool SwitchToLookup::findLookup(const Func &f, OpId phi, uint32_t size) {
     lookups.push(temp, x);
     return true;
   }
+  if (t.kind == TypeKind::Ptr)
+    return findAddresses(f, phi, size);
   const bool is_int = t.kind == TypeKind::Int;
   if (!is_int && t.kind != TypeKind::Float)
     return false;
@@ -257,6 +301,20 @@ OpId SwitchToLookup::emit(Func &f, OpId before, const Lookup &x, OpId index) {
     const OpId address = add(Opcode::GEP, ptr, {array, index}, InBounds | NSW | NUW, x.width / 8);
     return cast(add(Opcode::Load, element, {address}, std::countr_zero(x.width / 8)), type, x.is_signed);
   }
+  case Addresses: {
+    const TypeId int32_type = m.getIntType(32);
+    const OpId table = f.getConst(Opcode::ConstSymbol, type, uint64_t(x.symbol) << 32);
+    const OpId entry = add(Opcode::GEP, type, {table, index}, InBounds | NSW | NUW, 4);
+    const OpId distance = add(Opcode::Load, int32_type, {entry}, 2);
+    // A GEP would stand for an address in the table.
+    const OpId base = add(Opcode::PtrToInt, int64_type, {table});
+    const OpId address = add(Opcode::Add, int64_type, {base, add(Opcode::SExt, int64_type, {distance})});
+    const OpId v = add(Opcode::IntToPtr, type, {address});
+    if (!x.has_null)
+      return v;
+    const OpId is_null = add(Opcode::ICmp, m.getIntType(1), {distance, getInt(f, int32_type, 0)}, predFlags(Pred::EQ));
+    return add(Opcode::Select, type, {is_null, f.getConst(Opcode::ConstNull, type, 0), v});
+  }
   }
   __builtin_unreachable();
 }
@@ -274,7 +332,7 @@ bool SwitchToLookup::findLookups(const Func &f, uint64_t last, unsigned shift, b
   const bool is_dense = uint64_t(cases.size()) * 100 >= uint64_t(size) * min_density;
   lookups.clear();
   for (OpId phi : f.phis(dest))
-    if (!findLookup(f, phi, size) || (lookups.back().form == Array && !is_dense))
+    if (!findLookup(f, phi, size) || (lookups.back().form >= Array && !is_dense))
       return false;
   return true;
 }

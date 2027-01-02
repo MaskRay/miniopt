@@ -344,6 +344,8 @@ bool Bitcode::layOutTypes() {
   for (uint32_t id = 0; id != num_file_types; ++id)
     if (!layOutType(id))
       return false;
+  info.has_relative_tables =
+      !has_code_model && (triple.empty() || triple.starts_with("x86_64") || triple.starts_with("aarch64"));
   // Passes and constants need these.
   if (void_type == none)
     addType(Void, {});
@@ -805,6 +807,11 @@ bool Bitcode::readGlobal(unsigned code, std::span<const uint64_t> f, uint64_t be
     g.address_space = f[3];
     g.initializer = f[4] + 1;
   }
+  // As LLVM infers it for local symbols and those with another visibility than the default.
+  const uint32_t preemption = code == GlobalVar ? 15 : 17;
+  g.is_thread_local = code == GlobalVar && f.size() > 9 && f[9];
+  g.is_dso_local = g.isLocal() || (code <= ModuleCode::Function && f.size() > preemption && f[preemption]) ||
+                   (code <= ModuleCode::Function && f.size() > 9 && f[code == GlobalVar ? 8 : 9] && g.linkage != 7);
   globals.push(g);
   return !g.address_space;
 }
@@ -821,6 +828,7 @@ void Bitcode::addSymbols() {
     SymbolInfo s{};
     s.is_object = g.code == GlobalVar || g.code == ModuleCode::Function;
     s.is_non_null = g.code != Alias && g.linkage != 7;
+    s.is_near = s.is_object && s.is_non_null && g.is_dso_local && !g.is_thread_local && !(g.isLocal() && g.comdat);
     if (g.code == GlobalVar) {
       const Type &t = types[g.type];
       s.is_constant = g.is_constant;
@@ -1159,6 +1167,8 @@ bool Bitcode::readMetadata(BitReader &r) {
           at += size;
         }
       }
+      // The module flag of clang for each code model but the default one.
+      has_code_model = contains("Code Model");
       // LLVM's isInterposable() depends on this flag.
       return !contains("SemanticInterposition");
     }
