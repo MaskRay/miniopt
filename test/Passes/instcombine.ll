@@ -1658,4 +1658,39 @@ declare { i64, i1 } @llvm.usub.with.overflow.i64(i64, i64)
 declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)
 declare { i64, i1 } @llvm.umul.with.overflow.i64(i64, i64)
 
+; Offsets in one object are ordered. Without inbounds, or past the end of a variable, the addition may wrap. An offset may
+; be negative.
+@ordered = global [2 x ptr] zeroinitializer
+; CHECK-LABEL: @order_offsets(
+; CHECK-NEXT:    [[Q:%.*]] = getelementptr inbounds i8, ptr %0, i64 8
+; CHECK-NEXT:    [[P:%.*]] = getelementptr i8, ptr %0, i64 8
+; CHECK-NEXT:    call void @use1(i1 false)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    call void @use1(i1 true)
+; CHECK-NEXT:    [[A:%.*]] = icmp
+; CHECK-NEXT:    call void @use1(i1 [[A]])
+; CHECK-NEXT:    [[B:%.*]] = icmp ugt ptr [[P]], %0
+; CHECK-NEXT:    call void @use1(i1 [[B]])
+; CHECK-NEXT:    [[C:%.*]] = icmp sgt ptr [[Q]], %0
+; CHECK-NEXT:    call void @use1(i1 [[C]])
+; CHECK-NEXT:    ret void
+define void @order_offsets(ptr %0) {
+  %p = getelementptr inbounds i8, ptr %0, i64 8
+  %q = getelementptr inbounds i8, ptr %0, i64 -8
+  %r = getelementptr i8, ptr %0, i64 8
+  %a = icmp ule ptr %p, %0
+  call void @use1(i1 %a)
+  %b = icmp ugt ptr %0, %q
+  call void @use1(i1 %b)
+  %c = icmp ult ptr getelementptr (i8, ptr @ordered, i64 8), getelementptr (i8, ptr @ordered, i64 16)
+  call void @use1(i1 %c)
+  %d = icmp ult ptr @ordered, getelementptr (i8, ptr @ordered, i64 17)
+  call void @use1(i1 %d)
+  %e = icmp ugt ptr %r, %0
+  call void @use1(i1 %e)
+  %s = icmp sgt ptr %p, %0
+  call void @use1(i1 %s)
+  ret void
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

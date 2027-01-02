@@ -86,6 +86,7 @@ struct Simplifier {
   OpId simplifyCast(OpId op);
   uint64_t takeOffset(OpId &ptr);
   uint64_t objectSize(OpId v) const;
+  OpId compareOffsets(TypeId t, Pred p, OpId x, OpId y);
   OpId simplifyICmp(OpId op);
   OpId simplifySelect(OpId op);
   OpId simplifyFloat(OpId op);
@@ -346,6 +347,22 @@ uint64_t Simplifier::objectSize(OpId v) const {
   return def.opc == Opcode::ConstSymbol ? m.symbols[def.extra].size : 0;
 }
 
+// Orders two addresses in one object.
+OpId Simplifier::compareOffsets(TypeId t, Pred p, OpId x, OpId y) {
+  // Without inbounds, the addition may wrap.
+  auto is_inbounds = [&](OpId v) { return f[v].opc != Opcode::GEP || f[v].flags & InBounds; };
+  const bool are_inbounds = is_inbounds(x) && is_inbounds(y);
+  const uint64_t c1 = takeOffset(x), c2 = takeOffset(y);
+  if (x != y || isSigned(p))
+    return OpId::None;
+  // The offsets of a constant have no flag.
+  if (f[x].opc == Opcode::ConstSymbol ? std::max(c1, c2) > objectSize(x) : !are_inbounds)
+    return OpId::None;
+  // An offset may be negative.
+  constexpr uint64_t sign = 1ull << 63;
+  return getInt(t, evaluate(p, c1 ^ sign, c2 ^ sign, 64));
+}
+
 uint64_t possibleBits(const Func &f, const ModuleInfo &m, OpId v, unsigned depth) {
   auto is_int = [&](OpId x) { return m.types[f[x].type].kind == TypeKind::Int; };
   auto width = [&](OpId x) { return m.types[f[x].type].bits; };
@@ -435,9 +452,11 @@ OpId Simplifier::simplifyICmp(OpId op) {
     if (compared.kind == TypeKind::Ptr)
       if (const auto a = get_address(x), b = get_address(y); a && b)
         return getInt(t, evaluate(p, *a, *b, compared.bits));
-    // The address of an object is not null.
-    if (p > Pred::NE || compared.kind != TypeKind::Ptr)
+    if (compared.kind != TypeKind::Ptr)
       return OpId::None;
+    if (!isEquality(p))
+      return compareOffsets(t, p, x, y);
+    // The address of an object is not null.
     if (f[x].opc == Opcode::ConstNull)
       std::swap(x, y);
     if (f[y].opc == Opcode::ConstNull &&
