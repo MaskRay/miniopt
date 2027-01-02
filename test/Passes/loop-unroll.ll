@@ -470,3 +470,89 @@ b:
 e:
   ret void
 }
+
+; Copies of stores, stored addresses and calls gain little: at most 40 of them, or as many as the loop has ops.
+; CHECK-LABEL: @stored_addresses_39(
+; CHECK-NOT:     phi
+; CHECK-LABEL: @stored_addresses_42(
+; CHECK:         phi i64
+; CHECK-LABEL: @calls_10(
+; CHECK-NOT:     phi
+; CHECK-LABEL: @calls_11(
+; CHECK:         phi i64
+; CHECK-LABEL: @loads_and_stores_90(
+; CHECK-NOT:     phi
+; CHECK-LABEL: @end_of_limits(
+define void @stored_addresses_39(ptr %p, i64 %v) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %a = getelementptr [2 x ptr], ptr %p, i64 %i
+  store ptr %a, ptr %a
+  %b = getelementptr i8, ptr %a, i64 8
+  store ptr %a, ptr %b
+  %i1 = add i64 %i, 1
+  %c = icmp ne i64 %i1, 13
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+define void @stored_addresses_42(ptr %p, i64 %v) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %a = getelementptr [2 x ptr], ptr %p, i64 %i
+  store ptr %a, ptr %a
+  %b = getelementptr i8, ptr %a, i64 8
+  store ptr %a, ptr %b
+  %i1 = add i64 %i, 1
+  %c = icmp ne i64 %i1, 14
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+define void @calls_10(ptr %p, i64 %v) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  call void @unroll_sink(i64 %i, i64 %v)
+  %i1 = add i64 %i, 1
+  %c = icmp ne i64 %i1, 10
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+define void @calls_11(ptr %p, i64 %v) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  call void @unroll_sink(i64 %i, i64 %v)
+  %i1 = add i64 %i, 1
+  %c = icmp ne i64 %i1, 11
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+define void @loads_and_stores_90(ptr %p, i64 %v) {
+entry:
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %i1, %loop ]
+  %a = getelementptr i64, ptr %p, i64 %i
+  %l = load i64, ptr %a
+  %s = xor i64 %l, %v
+  store i64 %s, ptr %a
+  %i1 = add i64 %i, 1
+  %c = icmp ne i64 %i1, 30
+  br i1 %c, label %loop, label %exit
+exit:
+  ret void
+}
+define void @end_of_limits() {
+  ret void
+}
+declare void @unroll_sink(i64, i64)

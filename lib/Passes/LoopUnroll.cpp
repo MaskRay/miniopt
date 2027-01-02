@@ -155,6 +155,13 @@ void LoopUnroll::mergeOffsets(Func &f, Op &def) {
   def.extra = 1;
 }
 
+static bool isStored(const Func &f, OpId v) {
+  for (UseRef u : f.uses(v))
+    if (f[u.user].opc == Opcode::Store && !u.n)
+      return true;
+  return false;
+}
+
 void LoopUnroll::copyOp(Func &f, OpId op, BlockId to) {
   operands.clear();
   for (OpId v : f.operands(op))
@@ -174,14 +181,22 @@ void LoopUnroll::copyOp(Func &f, OpId op, BlockId to) {
       return;
     }
   }
-  // GVN merges equal copies. Casts are mostly free, and addressing modes take
-  // constant offsets.
+  // GVN merges equal copies. Casts are mostly free, and addressing modes take constant offsets, but an address that is
+  // stored needs an instruction.
   if (isCast(def.opc) || is_invariant[op])
     return;
-  if (isCall(def.opc))
-    size += 1 + def.numOperands();
-  else if (def.opc != Opcode::Br && (def.opc != Opcode::GEP || f[operands[1]].opc != Opcode::ConstInt))
-    ++size;
+  uint32_t cost = 1;
+  bool is_fixed = def.opc == Opcode::Store;
+  if (isCall(def.opc)) {
+    cost += def.numOperands();
+    is_fixed = !m.calls[def.extra].is_intrinsic;
+  } else if (def.opc == Opcode::GEP && f[operands[1]].opc == Opcode::ConstInt) {
+    cost = is_fixed = isStored(f, op);
+  } else if (def.opc == Opcode::Br) {
+    cost = 0;
+  }
+  size += cost;
+  num_fixed += is_fixed ? cost : 0;
 }
 
 // Returns whether a test that may leave the loop was decided.
@@ -292,7 +307,8 @@ bool LoopUnroll::unroll(Func &f, uint32_t loop) {
     return false;
   uint32_t entry = f.preds(h)[1] == p, first_block = f.numBlocks(), first_def = def_blocks.size();
   size_limit = m.functions[f.index].optimizes_size ? std::min(size, max_size) : max_size;
-  size = num_copied = 0;
+  const uint32_t loop_size = size;
+  size = num_copied = num_fixed = 0;
   exits.clear();
   exit_values.clear();
   for (OpId op : f.phis(h))
@@ -302,6 +318,7 @@ bool LoopUnroll::unroll(Func &f, uint32_t loop) {
   uint32_t num_iterations = 0;
   for (; done && header != BlockId::None; ++num_iterations)
     done = copyIteration(f, loop, header);
+  done &= num_fixed <= std::max(max_fixed, loop_size);
 
   if (!done) {
     for (uint32_t b = first_block; b != f.numBlocks(); ++b)

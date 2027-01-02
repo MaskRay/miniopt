@@ -835,6 +835,8 @@ class LoopUnroll : Pass {
   // Limits of the ops that stay (LLVM's), as copyOp() counts them, and of all that
   // are copied.
   static constexpr uint32_t max_size = 150, max_copied = 300;
+  // The limit of stores, stored addresses and calls. Copies of them gain nothing but the test of the loop.
+  static constexpr uint32_t max_fixed = 40;
   struct LiveOut {
     OpId value;
     uint32_t block;
@@ -857,7 +859,7 @@ class LoopUnroll : Pass {
   Vec<Exit> exits;
   Vec<OpId> exit_values;
   // size_limit: of the ops that stay.
-  uint32_t size, num_copied, size_limit;
+  uint32_t size, num_copied, num_fixed, size_limit;
   // In the current iteration, by block and value.
   Vec<BlockId> copy_of;
   // The only successor that the copy of a block has, or ~0 if it has all.
