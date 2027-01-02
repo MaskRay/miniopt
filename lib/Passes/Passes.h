@@ -304,8 +304,9 @@ class GVN : Pass {
         : pred(p), c(c), bits(bits), is_true(p, c, bits), is_false(invertPred(p), c, bits) {}
   };
   int decide(OpId x, const ValueRange &is_true, const ValueRange &is_false, uint32_t block) const;
-  int decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, unsigned depth = 2) const;
-  int decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds) const;
+  int decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, unsigned depth = 3) const;
+  int decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds, uint32_t block,
+               unsigned depth = 2) const;
   OpId decide(Func &f, OpId op, uint32_t block);
   void addEntries(const Func &f);
   OpId conditionOf(Func &f, OpId op, uint32_t block);

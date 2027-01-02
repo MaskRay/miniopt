@@ -284,7 +284,7 @@ int GVN::decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, un
   int arms[2];
   for (uint32_t i = 0; i != 2; ++i) {
     const OpId arm = f.operand(v, i + 1);
-    arms[i] = decideIf(f, cmp, arm, f.operand(v, 0), !i);
+    arms[i] = decideIf(f, cmp, arm, f.operand(v, 0), !i, block, depth - 1);
     if (arms[i] < 0)
       arms[i] = decide(f, cmp, arm, block, depth - 1);
   }
@@ -292,11 +292,29 @@ int GVN::decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, un
 }
 
 // The same if `cond`, which may be a comparison of `v`, is `holds`.
-int GVN::decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds) const {
-  if (f[cond].opc != Opcode::ICmp || f.operand(cond, 0) != v || !isKnown(f, f.operand(cond, 1)))
+int GVN::decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds, uint32_t block,
+                  unsigned depth) const {
+  if (f[cond].opc != Opcode::ICmp)
     return -1;
-  const Pred p = getPred(f[cond]);
-  return compare({holds ? p : invertPred(p), f.constBits(f.operand(cond, 1)), cmp.bits}, cmp.is_true, cmp.is_false);
+  const bool is_swapped = f.operand(cond, 0) != v;
+  if (f.operand(cond, is_swapped) != v)
+    return -1;
+  Pred p = holds ? getPred(f[cond]) : invertPred(getPred(f[cond]));
+  if (is_swapped)
+    p = swapPred(p);
+  const OpId bound = f.operand(cond, !is_swapped);
+  if (isKnown(f, bound))
+    return compare({p, f.constBits(bound), cmp.bits}, cmp.is_true, cmp.is_false);
+  if (isEquality(p))
+    return -1;
+  // v <= bound: if all values from the least one to `bound` give one result, so does v. The same for >=.
+  const int result = decide(f, cmp, bound, block, depth);
+  if (result < 0)
+    return -1;
+  const ValueRange &r = result ? cmp.is_true : cmp.is_false;
+  const bool is_less = p == Pred::ULT || p == Pred::ULE || p == Pred::SLT || p == Pred::SLE;
+  const uint64_t least = isSigned(p) ? 1ull << (cmp.bits - 1) : 0;
+  return (is_less ? r.begin : (r.begin + r.size) & r.mask) == least ? result : -1;
 }
 
 // The result of ICmp `op` that follows from the branches above, or None.
@@ -313,7 +331,7 @@ OpId GVN::decide(Func &f, OpId op, uint32_t block) {
       OpId v = f.operand(x, i), t = f.last(f.preds(b)[i]);
       int r = decide(f, cmp, v, dt.number[f[t].block]);
       if (BlockRange succs = f.succs(f[t].block); r < 0 && f[t].opc == Opcode::CondBr && succs[0] != succs[1])
-        r = decideIf(f, cmp, v, f.operand(t, 0), succs[0] == b);
+        r = decideIf(f, cmp, v, f.operand(t, 0), succs[0] == b, dt.number[f[t].block]);
       if (r < 0 || (result >= 0 && r != result))
         return OpId::None;
       result = r;
