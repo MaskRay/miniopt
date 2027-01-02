@@ -276,6 +276,11 @@ private:
   uint32_t first_pass_type = 0;
   // The attribute list of each call that a pass created.
   OwnedVec<uint32_t> created_lists;
+  // The variables that passes created and the functions use, by their numbers in ModuleInfo::symbols. In the output
+  // they follow the values of the file, and then their initializers.
+  OwnedVec<uint32_t> created_variables;
+  // The index there of each that a pass created, or none.
+  OwnedVec<uint32_t> created_index;
 
   bool fail(const char *why) {
     if (!failure)
@@ -328,6 +333,8 @@ private:
   uint32_t memIntrinsicList(const CallInfo &c);
   void addPassTypes();
   void addPassCalls();
+  void addPassVariables(std::span<const Func> cores, const Vec<bool> &is_dead);
+  void writePassVariables(BitWriter &out);
   void copyBlock(BitWriter &out, const Item &i) const;
   uint64_t copyHeader(BitWriter &out, const Item &i) const;
   void writeBlock(BitWriter &out, const Item &i) const;
@@ -343,6 +350,9 @@ private:
   uint32_t mergeLists(uint32_t caller, uint32_t callee);
 
   uint32_t numValues() const { return globals.size() + constants.size(); }
+  // The same for the output.
+  uint32_t numOutputValues() const { return numValues() + 2 * created_variables.size(); }
+  uint32_t firstCreatedSymbol() const { return numValues() + added_constants.size(); }
   const Constant &constant(uint32_t symbol) const {
     return symbol < numValues() ? constants[symbol - globals.size()] : added_constants[symbol - numValues()];
   }

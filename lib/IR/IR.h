@@ -5,8 +5,12 @@
 #include <algorithm>
 #include <bit>
 #include <iterator>
+#include <memory>
+#include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace miniopt {
 // Arguments, constants and instructions of one function. The id of an op is
@@ -263,6 +267,8 @@ struct SymbolInfo {
   uint64_t size;
   // Their contents if they are constant and numbers, or null.
   const uint8_t *data = nullptr;
+  // A pass made this variable. It has no name.
+  bool created = false;
   // Index in ModuleInfo::functions, or ~0.
   uint32_t function = ~0u;
 };
@@ -332,7 +338,8 @@ public:
   OwnedVec<Field> fields;
   // Those that passes created are the last.
   SharedArray<CallInfo> calls;
-  OwnedVec<SymbolInfo> symbols;
+  // Those that passes created are the last.
+  SharedArray<SymbolInfo> symbols;
   OwnedVec<FunctionInfo> functions;
   OwnedVec<TBAAType> tbaa_types;
   OwnedVec<TBAAField> tbaa_fields;
@@ -363,10 +370,18 @@ public:
   }
 
   TypeId getIntType(uint32_t bits);
+  // The type of addresses, which each module has.
+  TypeId getPtrType() const;
   TypeId getVectorType(TypeId element, uint32_t count);
   // The type of `size` bytes of memory.
   TypeId getBytesType(uint64_t size);
   uint32_t getMemIntrinsic(Intrinsic kind, unsigned dst_align, unsigned src_align);
+  // Returns the symbol of a private constant variable with the contents `data` and type getBytesType(data.size()).
+  uint32_t getConstantData(std::span<const uint8_t> data, unsigned log_align);
+
+private:
+  std::mutex constant_data_mutex;
+  std::vector<std::unique_ptr<uint8_t[]>> constant_data;
 };
 
 // Fields that passes only copy. meta: metadata other than the TBAA tag.

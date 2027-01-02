@@ -149,7 +149,8 @@ void CallGraph::removeUnreadStores(std::span<Func> funcs, const Vec<bool> &is_de
       for (uint32_t symbol : references[i].read)
         is_read[symbol] = true;
   for (uint32_t i = 0; i != m.symbols.size(); ++i)
-    m.symbols[i].is_dead = m.symbols[i].is_uncaptured && !is_read[i];
+    if (m.symbols[i].is_uncaptured && !is_read[i])
+      m.symbols.update(i, [](SymbolInfo &s) { s.is_dead = true; });
   for (uint32_t i = 0; i != funcs.size(); ++i) {
     if (is_dead[i] ||
         std::ranges::none_of(references[i].written, [&](uint32_t symbol) { return m.symbols[symbol].is_dead; }))

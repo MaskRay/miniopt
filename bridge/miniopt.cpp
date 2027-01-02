@@ -28,11 +28,30 @@ using namespace miniopt;
 #include "MinioptOptions.inc"
 
 const char *const default_passes[] = {
-    "lower-expect",   "inline",        "sroa",           "simplifycfg",        "tail-recursion",
-    "loop-rotate",    "loop-unroll",   "sroa",           "instcombine",        "expand-strcmp",
-    "jump-threading", "gvn",           "licm",           "register-promotion", "indvar-widen",
-    "simplifycfg",    "loop-deletion", "loop-vectorize", "simplifycfg",        "comparisons-to-switch",
-    "tail-calls",     "memory-records"};
+    "lower-expect",
+    "inline",
+    "sroa",
+    "simplifycfg",
+    "tail-recursion",
+    "loop-rotate",
+    "loop-unroll",
+    "sroa",
+    "instcombine",
+    "expand-strcmp",
+    "jump-threading",
+    "gvn",
+    "licm",
+    "register-promotion",
+    "indvar-widen",
+    "simplifycfg",
+    "loop-deletion",
+    "comparisons-to-switch",
+    "switch-to-lookup",
+    "loop-vectorize",
+    "simplifycfg",
+    "tail-calls",
+    "memory-records",
+};
 
 static void check(const Func &f, const ModuleInfo &m, StringRef name, StringRef when) {
   std::string error = verify(f, m);
@@ -70,6 +89,7 @@ constexpr NamedPass all_passes[] = {
     {"sroa", run<SROA>},
     {"simplifycfg", run<SimplifyCFG>},
     {"comparisons-to-switch", run<ComparisonsToSwitch>},
+    {"switch-to-lookup", run<SwitchToLookup>},
     {"tail-calls", run<TailCalls>},
     {"tail-recursion", run<TailRecursion>},
     {"loop-rotate", run<LoopRotate>},
@@ -153,7 +173,7 @@ static void printCounts(const Statistics &s) {
          << "\ntail-recursion: " << s.tail_recursions << "\ntail-calls: marked " << s.tail_calls
          << "\nregister-promotion: " << s.promoted << "\nloop-deletion: " << s.deleted_loops
          << "\nindvar-widen: widened " << s.widened << ", removed " << s.extensions << "\nloop-vectorize: vectorized "
-         << s.vectorized << '\n';
+         << s.vectorized << "\nswitch-to-lookup: " << s.lookups << '\n';
 }
 
 int main(int argc, char **argv) {
@@ -180,7 +200,8 @@ int main(int argc, char **argv) {
   // loop-vectorize and what prepares for it.
   size_t num_early = find(names, "loop-vectorize") - names.begin();
   if (num_early != names.size())
-    while (num_early && (names[num_early - 1] == "simplifycfg" || names[num_early - 1] == "loop-deletion"))
+    while (num_early && (names[num_early - 1] == "simplifycfg" || names[num_early - 1] == "loop-deletion" ||
+                         names[num_early - 1] == "comparisons-to-switch" || names[num_early - 1] == "switch-to-lookup"))
       --num_early;
   for (size_t i = num_early; i != names.size(); ++i)
     if (names[i] == "inline")

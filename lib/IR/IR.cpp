@@ -484,6 +484,13 @@ TypeId ModuleInfo::getIntType(uint32_t bits) {
                           [=](const TypeInfo &t) { return t.kind == TypeKind::Int && t.bits == bits; });
 }
 
+TypeId ModuleInfo::getPtrType() const {
+  uint32_t i = 0;
+  while (types[TypeId(i)].kind != TypeKind::Ptr)
+    ++i;
+  return TypeId(i);
+}
+
 TypeId ModuleInfo::getVectorType(TypeId element, uint32_t count) {
   const TypeInfo &e = types[element];
   TypeInfo t{TypeKind::Vector, e.bits * count, e.size * count, 0, 0, element};
@@ -512,6 +519,23 @@ uint32_t ModuleInfo::getMemIntrinsic(Intrinsic kind, unsigned dst_align, unsigne
   while (first && calls[first - 1].created)
     --first;
   return calls.findOrPush(first, info, [&](const CallInfo &c) { return c == info; });
+}
+
+uint32_t ModuleInfo::getConstantData(std::span<const uint8_t> data, unsigned log_align) {
+  std::lock_guard lock(constant_data_mutex);
+  for (uint32_t i = symbols.size(); i-- && symbols[i].created;)
+    if (symbols[i].size == data.size() && symbols[i].align == log_align &&
+        !memcmp(symbols[i].data, data.data(), data.size()))
+      return i;
+  getBytesType(data.size());
+  uint8_t *copy = constant_data.emplace_back(new uint8_t[data.size()]).get();
+  memcpy(copy, data.data(), data.size());
+  SymbolInfo s{};
+  s.is_object = s.is_non_null = s.is_constant = s.created = true;
+  s.align = log_align;
+  s.size = data.size();
+  s.data = copy;
+  return symbols.push(s);
 }
 
 uint32_t calleeOf(const Func &f, const ModuleInfo &m, OpId call) {

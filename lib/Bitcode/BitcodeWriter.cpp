@@ -411,6 +411,8 @@ uint32_t BitcodeExporter::addInteger(uint32_t type, int64_t x) {
 uint64_t BitcodeExporter::symbolValue(uint32_t symbol) {
   if (symbol < b.numValues())
     return symbol;
+  if (symbol >= b.firstCreatedSymbol())
+    return b.numValues() + b.created_index[symbol - b.firstCreatedSymbol()];
   Bitcode::Constant c = b.constant(symbol);
   OwnedVec<uint64_t> f;
   forEachValue(c.code, f.slice(f.append(b.constantFieldsOf(symbol))), [&](uint64_t &x) { x = symbolValue(x); });
@@ -455,10 +457,10 @@ void BitcodeExporter::addOperand(OpId op) {
     value = add(Poison, {});
     break;
   case Opcode::ConstSymbol:
-    value = def.extra;
+    value = symbolValue(def.extra);
     if (int64_t offset = in->symbolOffset(op)) {
       uint64_t index = first_constant + addInteger(b.int64_type, offset);
-      value = add(CEGEP, {b.int8_type, gepFlags(def.flags), type, def.extra, b.int64_type, index});
+      value = add(CEGEP, {b.int8_type, gepFlags(def.flags), type, value, b.int64_type, index});
     }
     break;
   default:
@@ -490,7 +492,7 @@ uint64_t BitcodeExporter::shuffleMask(OpId op) {
 
 // The constants of one type follow each other.
 void BitcodeExporter::writeConstants(BitWriter &out) {
-  uint32_t first = b.numValues() + in->num_args;
+  uint32_t first = b.numOutputValues() + in->num_args;
   constant_order.clear();
   for (uint32_t i = 0; i != constants.size(); ++i)
     constant_order.push(i);
@@ -1219,7 +1221,7 @@ void BitcodeExporter::run(const Func &f, uint32_t function, uint32_t first_node,
   out.enter(FunctionBlock, function_width);
   out.writeRecord(DeclareBlocks, {blocks.size()});
   writeConstants(out);
-  uint32_t first_arg = b.numValues(), first_inst = first_arg + f.num_args + constants.size();
+  uint32_t first_arg = b.numOutputValues(), first_inst = first_arg + f.num_args + constants.size();
   for (uint32_t i = 0; i != f.num_args; ++i)
     value_ids[OpId(i)] = first_arg + i;
   for (OpConstant c : op_constants)
@@ -1305,6 +1307,41 @@ void Bitcode::addPassCalls() {
   created_lists.assign(order.size(), 0);
   for (uint32_t id : order)
     created_lists[id - calls.size()] = memIntrinsicList(info.calls[id]);
+}
+
+void Bitcode::addPassVariables(std::span<const Func> cores, const Vec<bool> &is_dead) {
+  const uint32_t first = firstCreatedSymbol();
+  created_index.assign(info.symbols.size() - first, none);
+  for (uint32_t i = 0; i != cores.size() && !created_index.empty(); ++i)
+    for (uint32_t j = 0; j != cores[i].numBlocks() && !is_dead[i]; ++j)
+      for (OpId op : cores[i].ops(BlockId(j)))
+        for (OpId v : cores[i].operands(op))
+          if (const Op &def = cores[i][v]; def.opc == Opcode::ConstSymbol && def.extra >= first)
+            if (uint32_t &n = created_index[def.extra - first]; n == none)
+              n = created_variables.push(def.extra);
+}
+
+// Writes private constants without a name, and their initializers.
+void Bitcode::writePassVariables(BitWriter &out) {
+  const uint32_t num = created_variables.size();
+  auto type_of = [&](const SymbolInfo &s) { return numberOf(info.getBytesType(s.size)); };
+  for (uint32_t i = 0; i != num; ++i) {
+    const SymbolInfo &s = info.symbols[created_variables[i]];
+    const uint64_t initializer = numValues() + num + i;
+    // The name, the type, constant and with an explicit type, private linkage, the alignment, unnamed_addr.
+    out.writeRecord(GlobalVar, {0, 0, type_of(s), 3, initializer + 1, 9, uint64_t(s.align) + 1, 0, 0, 0, 1});
+  }
+  out.enter(ConstantsBlock, 4);
+  OwnedVec<uint64_t> f;
+  for (uint32_t symbol : created_variables) {
+    const SymbolInfo &s = info.symbols[symbol];
+    f.clear();
+    for (uint64_t j = 0; j != s.size; ++j)
+      f.push(s.data[j]);
+    out.writeRecord(SetType, {type_of(s)});
+    out.writeRecord(Data, f);
+  }
+  out.exit();
 }
 
 // Of the types that passes create, only vectors can be Other.
@@ -1459,6 +1496,7 @@ public:
 void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool> &is_dead, ThreadPool &pool) {
   addPassTypes();
   addPassCalls();
+  addPassVariables(cores, is_dead);
   std::vector<BitcodeExporter> exporters;
   for (unsigned i = 0; i != pool.size(); ++i)
     exporters.emplace_back(*this, pool.arena(i).temp);
@@ -1524,6 +1562,8 @@ void Bitcode::write(BitWriter &out, std::span<const Func> cores, const Vec<bool>
   OwnedVec<uint32_t> offsets;
   offsets.assign(cores.size(), 0);
   auto write_functions = [&] {
+    if (!created_variables.empty())
+      writePassVariables(out);
     out.appendWords(hoisted.contents().data(), hoisted.contents().size());
     for (uint32_t i = 0; i != cores.size(); ++i) {
       offsets[i] = out.contents().size();

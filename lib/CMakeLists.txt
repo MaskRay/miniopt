@@ -35,6 +35,7 @@ add_library(miniopt-core STATIC
   Passes/Scheduler.cpp
   Passes/Simplify.cpp
   Passes/SimplifyCFG.cpp
+  Passes/SwitchToLookup.cpp
   Passes/TailCalls.cpp
   Passes/TailRecursion.cpp
   Passes/VectorCosts.cpp

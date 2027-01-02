@@ -898,7 +898,7 @@ void Bitcode::addFunctions() {
     i.no_vectorize = i.optimizes_size || has(AttrNoImplicitFloat) || has(AttrOptimizeNone) ||
                      !hasVectorRegisters(triple, target ? target->text : std::string_view());
     i.no_tail_recursion = fieldsOf(types[g.type])[0] || is_true("disable-tail-calls");
-    info.symbols[b.global].function = info.functions.push(i);
+    info.symbols.update(b.global, [&](SymbolInfo &s) { s.function = info.functions.push(i); });
   }
 }
 
@@ -921,8 +921,8 @@ const char *Bitcode::import(std::span<Func> cores, ThreadPool &pool) {
     info.symbols.push({});
   // Now it is known how the functions use the globals.
   for (uint32_t i = 0; i != globals.size(); ++i)
-    if (globals[i].code == GlobalVar)
-      info.symbols[i].is_uncaptured = globals[i].isLocal() && !globals[i].is_captured;
+    if (globals[i].code == GlobalVar && globals[i].isLocal() && !globals[i].is_captured)
+      info.symbols.update(i, [](SymbolInfo &s) { s.is_uncaptured = true; });
   for (uint32_t i = 0; i != bodies.size(); ++i)
     if (globals[bodies[i].global].is_captured)
       info.functions[i].is_discardable = false;

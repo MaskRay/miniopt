@@ -532,6 +532,46 @@ public:
   bool run(Func &f);
 };
 
+// Replaces a switch that only selects constants by arithmetic or a load:
+// switch (x) { case 7: return 0; case 11: return 1; ... } => x - 7 < size ? table[x - 7] : default
+class SwitchToLookup : Pass {
+  static constexpr uint32_t min_cases = 3, max_size = 4096;
+  enum Form { Same, Linear, Bits, Array };
+  // How the value of a phi depends on the index.
+  struct Lookup {
+    OpId phi;
+    Form form;
+    // Same: the value.
+    OpId value;
+    // Linear: base + index * factor. Bits: base + bits [index * width, (index + 1) * width) of `factor`.
+    uint64_t base, factor;
+    unsigned width;
+    // Array: the variable, and whether its elements of `width` bits are signed.
+    uint32_t symbol;
+    bool is_signed;
+  };
+
+  // The successor to which all cases lead, directly or over an empty block, and by case the entry of its phis.
+  BlockId dest;
+  Vec<uint32_t> ways;
+  // By case: how much its constant is greater than the base, and the index.
+  Vec<uint64_t> offsets, indices;
+  // By index. The value is not known if no case has the index and the switch has no default.
+  Vec<uint64_t> values;
+  Vec<bool> is_known;
+  Vec<Lookup> lookups;
+
+  bool findWay(const Func &f, BlockId b, uint32_t succ);
+  bool findLookup(const Func &f, OpId phi, uint32_t size, bool has_default);
+  bool findLookups(const Func &f, uint64_t last, unsigned shift, bool has_default, bool is_unreachable);
+  OpId emit(Func &f, OpId before, const Lookup &x, OpId index);
+  bool visit(Func &f, BlockId b);
+
+public:
+  using Pass::Pass;
+  bool run(Func &f);
+};
+
 // Marks the calls that do not access the frame of the function: the code
 // generator may turn those before a return into jumps.
 class TailCalls : Pass {
@@ -1146,7 +1186,7 @@ struct Statistics {
   uint64_t threaded = 0, threading_copied = 0;
   uint64_t inlined = 0, inline_copied = 0;
   uint64_t deleted_loops = 0;
-  uint64_t tail_recursions = 0, tail_calls = 0, promoted = 0, widened = 0, extensions = 0, vectorized = 0;
+  uint64_t tail_recursions = 0, tail_calls = 0, promoted = 0, widened = 0, extensions = 0, vectorized = 0, lookups = 0;
 };
 
 // What a thread keeps for all its passes.
