@@ -728,3 +728,26 @@ define void @volatile_copy_of_memset(ptr %0) {
   ret void
 }
 declare void @llvm.lifetime.end.p0(ptr)
+
+; Nothing writes the padding, so it is not copied. The second slot is written through %b1.
+; CHECK-LABEL: @copied_padding(
+; CHECK-NEXT:    [[B:%.*]] = alloca
+; CHECK-NEXT:    store i8 %1, ptr %0, align 4
+; CHECK-NEXT:    [[P:%.*]] = getelementptr inbounds i8, ptr %0, i64 4
+; CHECK-NEXT:    store i32 %2, ptr [[P]], align 4
+; CHECK-NEXT:    [[B1:%.*]] = getelementptr
+; CHECK-NEXT:    store i8 1, ptr [[B1]]
+; CHECK-NEXT:    call void @llvm.memcpy.p0.p0.i64(ptr {{.*}}%0, ptr {{.*}}[[B]], i64 200, i1 false)
+; CHECK-NEXT:    ret void
+define void @copied_padding(ptr %0, i8 %1, i32 %2, i64 %3) {
+  %a = alloca { i8, i32 }, align 4
+  %b = alloca [200 x i8]
+  store i8 %1, ptr %a, align 4
+  %a1 = getelementptr i8, ptr %a, i64 4
+  store i32 %2, ptr %a1, align 4
+  call void @llvm.memcpy.p0.p0.i64(ptr align 4 %0, ptr align 4 %a, i64 8, i1 false)
+  %b1 = getelementptr i8, ptr %b, i64 %3
+  store i8 1, ptr %b1
+  call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %b, i64 200, i1 false)
+  ret void
+}

@@ -30,7 +30,8 @@ void SROA::addSlice(OpId op, OpId ptr, uint64_t size, bool is_struct) {
 
 // `memset` with a constant writes to `slot`. If nothing else does, a copy from the slot is a memset, too:
 // memset(slot, 0, n); memcpy(p, slot, n) => memset(p, 0, n)
-// Other bytes of the slot, and all before the memset, are undefined.
+// Other bytes of the slot, and all before the memset, are undefined. If `memset` is None, the copies are not needed,
+// such as those of the padding of a struct whose fields are promoted.
 bool SROA::forwardMemset(Func &f, OpId slot, OpId memset) {
   Vec<OpId> addresses, copies;
   addresses.push(temp, slot);
@@ -51,6 +52,11 @@ bool SROA::forwardMemset(Func &f, OpId slot, OpId memset) {
         return false;
       }
     }
+  if (memset == OpId::None) {
+    for (OpId op : copies)
+      f.erase(op);
+    return !copies.empty();
+  }
   const OpId callee = f.operand(memset, 4), byte = f.operand(memset, 1), is_volatile = f.operand(memset, 3);
   bool changed = false;
   for (OpId op : copies) {
@@ -77,14 +83,20 @@ bool SROA::replaceByConstant(Func &f, OpId slot) {
     return k == Intrinsic::Strcpy || (isMemIntrinsic(k) && !f.constBits(f.operand(u.user, 3)));
   };
   OpId write = OpId::None;
-  for (UseRef u : f.uses(slot))
-    if (is_copy(u)) {
+  bool is_copied = false;
+  for (UseRef u : f.uses(slot)) {
+    if (f[u.user].opc != Opcode::Call)
+      continue;
+    if (u.n) {
+      is_copied |= u.n == 1 && isMemIntrinsic(m.calls[f[u.user].extra].kind);
+    } else if (is_copy(u)) {
       if (write != OpId::None)
         return false;
       write = u.user;
     }
+  }
   if (write == OpId::None)
-    return false;
+    return is_copied && forwardMemset(f, slot, OpId::None);
   const OpId source = f.operand(write, 1);
   if (f[source].opc == Opcode::ConstInt)
     return forwardMemset(f, slot, write);
