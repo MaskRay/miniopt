@@ -324,15 +324,15 @@ define void @pointers(ptr %0, i64 %1, i64 %2) {
 ; CHECK-NEXT:  store i64 [[V]], ptr %0, align 8
 ; CHECK-NEXT:  call void @llvm.memcpy{{.*}}, i64 3, i1 false)
 ; CHECK-NEXT:  call void @llvm.memcpy{{.*}}, i64 4, i1 true)
-; CHECK-NEXT:  store volatile i32 undef
+; CHECK-NEXT:  store volatile i32 poison
 ; CHECK-NEXT:  ret void
 define void @memory(ptr %0, ptr %1) {
   call void @llvm.memcpy.p0.p0.i64(ptr align 8 %0, ptr align 4 %1, i64 8, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %1, i64 0, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %1, i64 3, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr %0, ptr %1, i64 4, i1 true)
-  store i32 undef, ptr %0
-  store volatile i32 undef, ptr %0
+  store i32 poison, ptr %0
+  store volatile i32 poison, ptr %0
   ret void
 }
 declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
@@ -1266,7 +1266,7 @@ define void @absorb(i32 %0, i32 %1, i32 %2) {
   ret void
 }
 
-; freeze undef => 0
+; freeze poison => 0; storing it is not storing poison
 ; freeze x => x, if x is computed from frozen values without poison-generating flags or shifts by unknown amounts
 ; CHECK-LABEL: @freezes
 ; CHECK-NEXT:    [[X:%.*]] = freeze i8 %0
@@ -1283,10 +1283,11 @@ define void @absorb(i32 %0, i32 %1, i32 %2) {
 ; CHECK-NEXT:    [[E:%.*]] = zext nneg i8 [[X]] to i32
 ; CHECK-NEXT:    [[F:%.*]] = freeze i32 [[E]]
 ; CHECK-NEXT:    call void @use(i32 [[F]])
-; CHECK-NEXT:    [[G:%.*]] = freeze float undef
-; CHECK-NEXT:    store float [[G]], ptr @g
+; CHECK-NEXT:    store volatile float 0.000000e+00, ptr @g
+; CHECK-NEXT:    store volatile ptr null, ptr @g
+; CHECK-NEXT:    store <2 x i32> zeroinitializer, ptr @g
 define void @freezes(i8 %0, i32 %1) {
-  %u = freeze i32 undef
+  %u = freeze i32 poison
   %a = and i32 %u, -256
   %b = or i32 %a, 1
   %c = freeze i32 %b
@@ -1306,8 +1307,12 @@ define void @freezes(i8 %0, i32 %1) {
   %n = zext nneg i8 %e to i32
   %o = freeze i32 %n
   call void @use(i32 %o)
-  %p = freeze float undef
-  store float %p, ptr @g
+  %p = freeze float poison
+  store volatile float %p, ptr @g
+  %q = freeze ptr poison
+  store volatile ptr %q, ptr @g
+  %r = freeze <2 x i32> poison
+  store <2 x i32> %r, ptr @g
   ret void
 }
 

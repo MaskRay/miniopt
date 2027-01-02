@@ -740,9 +740,9 @@ Instruction *InstCombine::fold(Instruction *i) {
     return foldBranch(cast<CondBrInst>(i));
   case Instruction::Store: {
     auto *store = cast<StoreInst>(i);
-    if (!isa<UndefValue>(store->getValueOperand()) || !store->isSimple())
+    if (!isa<PoisonValue>(store->getValueOperand()) || !store->isSimple())
       return nullptr;
-    ++counts[IC::StoreUndef];
+    ++counts[IC::StorePoison];
     Value *pointer = store->getPointerOperand();
     i->eraseFromParent();
     eraseIfDead(pointer);

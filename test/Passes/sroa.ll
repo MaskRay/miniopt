@@ -35,9 +35,10 @@ c:
   ret i32 %v
 }
 
-; The loop header needs a phi; the first iteration reads undef.
+; The loop header needs a phi; the first iteration reads arbitrary bits.
 ; CHECK-LABEL: @loop
-; CHECK:       phi i32 [ undef, %1 ], [ [[N:%.*]], %2 ]
+; CHECK-NEXT:  [[U:%.*]] = freeze i32 poison
+; CHECK:       phi i32 [ [[U]], %1 ], [ [[N:%.*]], %3 ]
 ; CHECK-NEXT:  [[N]] = add i32
 define void @loop(i1 %0) {
   %x = alloca i32
@@ -49,6 +50,26 @@ l:
   br i1 %0, label %l, label %e
 e:
   ret void
+}
+
+; The loads of an uninitialized variable share a freeze in the entry block.
+; CHECK-LABEL: @uninitialized
+; CHECK-NEXT:  [[U:%.*]] = freeze i32 poison
+; CHECK-NEXT:  br i1 %0
+; CHECK:       [[V:%.*]] = phi i32 [ [[U]], %2 ], [ %1, %4 ]
+; CHECK-NEXT:  [[W:%.*]] = xor i32 [[V]], [[U]]
+; CHECK-NEXT:  ret i32 [[W]]
+define i32 @uninitialized(i1 %0, i32 %1) {
+  %x = alloca i32
+  %y = load i32, ptr %x
+  br i1 %0, label %a, label %b
+a:
+  store i32 %1, ptr %x
+  br label %b
+b:
+  %v = load i32, ptr %x
+  %w = xor i32 %v, %y
+  ret i32 %w
 }
 
 ; A copy through a slot becomes one access for each field.
@@ -146,9 +167,10 @@ define i32 @parts(ptr %0, i8 %1) {
 
 ; No store writes bytes 1, 2 and 7, so the masks do not keep them.
 ; CHECK-LABEL: @unwritten_parts
+; CHECK-NEXT:  [[P:%.*]] = freeze i64 poison
 ; CHECK-NEXT:  [[A:%.*]] = freeze i8 %0
 ; CHECK-NEXT:  [[B:%.*]] = zext i8 [[A]] to i64
-; CHECK-NEXT:  [[U:%.*]] = freeze i64 undef
+; CHECK-NEXT:  [[U:%.*]] = freeze i64 [[P]]
 ; CHECK-NEXT:  [[V:%.*]] = and i64 [[U]], 72057594021150720
 ; CHECK-NEXT:  [[W:%.*]] = or i64 [[V]], [[B]]
 ; CHECK-NEXT:  [[C:%.*]] = freeze i32 %1
@@ -206,9 +228,10 @@ define void @keep(i64 %0) {
 ; A struct is loaded and stored by fields, also a nested one. The elements of
 ; the vector in the result are written one by one.
 ; CHECK-LABEL: @structs
+; CHECK-NEXT:  [[P:%.*]] = freeze <2 x float> poison
 ; CHECK-NEXT:  [[N:%.*]] = extractvalue { <2 x float>, { float, i32 } } %0, 1
 ; CHECK-NEXT:  [[F:%.*]] = extractvalue { float, i32 } [[N]], 0
-; CHECK-NEXT:  [[V:%.*]] = insertelement <2 x float> undef, float %1, i64 0
+; CHECK-NEXT:  [[V:%.*]] = insertelement <2 x float> [[P]], float %1, i64 0
 ; CHECK-NEXT:  [[W:%.*]] = insertelement <2 x float> [[V]], float [[F]], i64 1
 ; CHECK-NEXT:  [[R:%.*]] = insertvalue { <2 x float>, float } poison, <2 x float> [[W]], 0
 ; CHECK-NEXT:  [[S:%.*]] = insertvalue { <2 x float>, float } [[R]], float [[F]], 1

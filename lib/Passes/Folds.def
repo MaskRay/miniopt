@@ -31,7 +31,7 @@ FOLD(SelectNot)       // select !X, Y, Z -> select X, Z, Y
 FOLD(OpOfSelect)      // select (X, C, C) + C -> select X, C, C, the same for casts
 FOLD(BranchNot)       // the same for a branch
 FOLD(LoadOfSelect)    // load (select X, Y, Z) -> select X, (load Y), (load Z)
-FOLD(StoreUndef)
+FOLD(StorePoison)
 FOLD(EmptyCopy)       // memory intrinsic of length 0
 FOLD(Power)           // pow (1, X) -> 1, pow (X, 2) -> X * X
 FOLD(CompareEmpty)    // strcmp(x, "") -> x[0]

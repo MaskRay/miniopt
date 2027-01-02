@@ -832,8 +832,13 @@ OpId simplify(Func &f, const ModuleInfo &m, OpId op) {
     if (isNeverPoison(f, m, v))
       return v;
     // freeze undef => 0, freeze poison => 0
-    if ((f[v].opc == Opcode::ConstUndef || f[v].opc == Opcode::ConstPoison) && m.types[f[v].type].kind == TypeKind::Int)
-      return s.getInt(f[v].type, 0);
+    if (f[v].opc == Opcode::ConstUndef || f[v].opc == Opcode::ConstPoison) {
+      const TypeKind kind = m.types[f[v].type].kind;
+      if (kind == TypeKind::Int || kind == TypeKind::Float)
+        return f.getConst(kind == TypeKind::Int ? Opcode::ConstInt : Opcode::ConstFP, f[v].type, 0);
+      if (kind == TypeKind::Ptr || kind == TypeKind::Vector)
+        return f.getConst(Opcode::ConstNull, f[v].type, 0);
+    }
     return OpId::None;
   }
   default:

@@ -172,8 +172,16 @@ void Mem2Reg::rename(Func &f, const DomTree &dt) {
     undo_log.push(temp, {v, current[v]});
     current[v] = value;
   };
+  // Loads that no store reaches have arbitrary bits, but not poison, so that a store to a part of the variable can keep
+  // the rest. The freeze is in the entry block: elsewhere SimplifyCFG could not remove a block that only branches.
+  Vec<OpId> uninitialized(temp, vars.size(), OpId::None);
   auto get_current = [&](uint32_t v) {
-    return current[v] == OpId::None ? f.getConst(Opcode::ConstUndef, vars[v].type, 0) : current[v];
+    if (current[v] != OpId::None)
+      return current[v];
+    if (uninitialized[v] == OpId::None)
+      uninitialized[v] =
+          f.insert(vars[v].alloca, Opcode::Freeze, vars[v].type, 0, {f.getConst(Opcode::ConstPoison, vars[v].type, 0)});
+    return uninitialized[v];
   };
   auto convert = [&](OpId v, TypeId to, OpId before) {
     TypeId from = f[v].type;

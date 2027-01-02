@@ -822,14 +822,13 @@ bool InstCombine::fold(Func &f, OpId op) {
     if (OpId v = speculation.run(f, op); v != OpId::None)
       return replace(f, op, LoadOfSelect, v);
     return false;
-  case Opcode::Store: {
-    Opcode value = f[f.operand(op, 0)].opc;
-    if ((value != Opcode::ConstUndef && value != Opcode::ConstPoison) || (f[op].flags & Volatile))
+  case Opcode::Store:
+    // A store of `freeze poison` must stay: the old bytes may be poison.
+    if (f[f.operand(op, 0)].opc != Opcode::ConstPoison || (f[op].flags & Volatile))
       return false;
-    ++stats.folds[StoreUndef];
+    ++stats.folds[StorePoison];
     remove(f, op);
     return true;
-  }
   default:
     return false;
   }
