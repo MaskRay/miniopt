@@ -338,10 +338,9 @@ bool SROA::canPromote(Func &f, Partition &p, std::span<const Slice> s) {
       }
     } else if (m.calls[def.extra].kind == Intrinsic::Memset) {
       OpId byte = f.operand(x.op, 1);
-      if (t.kind == TypeKind::Vector)
-        return false;
       if (f[byte].opc == Opcode::ConstInt) {
-        if (t.kind == TypeKind::Ptr && f.constBits(byte))
+        const TypeInfo &e = t.kind == TypeKind::Vector ? m.types[t.element] : t;
+        if (e.kind == TypeKind::Ptr && f.constBits(byte))
           return false;
       } else if (f[byte].type != p.type) {
         return false;
@@ -406,13 +405,13 @@ void SROA::rewriteMemIntrinsic(Func &f, const Slice &s) {
     if (is_memset) {
       value = other;
       if (f[other].opc == Opcode::ConstInt) {
-        const TypeInfo &t = m.types[p.type];
-        uint64_t bits = (f.constBits(other) & 255) * 0x0101010101010101;
-        if (t.bits < 64)
-          bits &= (1ull << t.bits) - 1;
-        value = t.kind == TypeKind::Ptr
-                    ? f.getConst(Opcode::ConstNull, p.type, 0)
-                    : f.getConst(t.kind == TypeKind::Int ? Opcode::ConstInt : Opcode::ConstFP, p.type, bits);
+        const TypeInfo &t = m.types[p.type], &e = t.kind == TypeKind::Vector ? m.types[t.element] : t;
+        const uint64_t bits = (f.constBits(other) & 255) * 0x0101010101010101 & lowBits(std::min(e.bits, 64u));
+        const Opcode opc = e.kind == TypeKind::Ptr      ? Opcode::ConstNull
+                           : t.kind == TypeKind::Vector ? Opcode::ConstSplat
+                           : t.kind == TypeKind::Int    ? Opcode::ConstInt
+                                                        : Opcode::ConstFP;
+        value = f.getConst(opc, p.type, bits);
       }
     } else {
       OpId from = is_dst ? offsetPointer(f, op, other, other_offset) : p.new_alloca;

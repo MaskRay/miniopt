@@ -275,10 +275,69 @@ define { i32, i32 } @fields_of_integer(i64 %0) {
   ret { i32, i32 } %v
 }
 
-; Between two elements, of another type, an element that does not start at a
-; byte in the vector, and a vector that memset writes.
+; memset writes a vector of equal elements.
+; CHECK-LABEL: @filled_vectors
+; CHECK-NEXT:  [[A:%.*]] = insertelement <8 x i16> splat (i16 257), i16 %0, i64 3
+; CHECK-NEXT:  store <8 x i16> [[A]], ptr %1
+; CHECK-NEXT:  [[B:%.*]] = insertelement <4 x float> zeroinitializer, float %2, i64 2
+; CHECK-NEXT:  store <4 x float> [[B]], ptr %1
+; CHECK-NEXT:  [[C:%.*]] = insertelement <2 x ptr> splat (ptr null), ptr %1, i64 1
+; CHECK-NEXT:  store <2 x ptr> [[C]], ptr %1
+; CHECK-NEXT:  ret void
+define void @filled_vectors(i16 %0, ptr %1, float %2) {
+  %x = alloca <8 x i16>
+  %y = alloca <4 x float>
+  %z = alloca <2 x ptr>
+  call void @llvm.memset.p0.i64(ptr %x, i8 1, i64 16, i1 false)
+  %x3 = getelementptr i8, ptr %x, i64 6
+  store i16 %0, ptr %x3
+  %a = load <8 x i16>, ptr %x
+  store <8 x i16> %a, ptr %1
+  call void @llvm.memset.p0.i64(ptr %y, i8 0, i64 16, i1 false)
+  %y2 = getelementptr i8, ptr %y, i64 8
+  store float %2, ptr %y2
+  %b = load <4 x float>, ptr %y
+  store <4 x float> %b, ptr %1
+  call void @llvm.memset.p0.i64(ptr %z, i8 0, i64 16, i1 false)
+  %z1 = getelementptr i8, ptr %z, i64 8
+  store ptr %1, ptr %z1
+  %c = load <2 x ptr>, ptr %z
+  store <2 x ptr> %c, ptr %1
+  ret void
+}
+
+; A vector of pointers that are not null, elements that are no whole number of bytes or larger than a constant, a part of
+; the vector, and a byte that is not constant.
+; CHECK-LABEL: @not_filled_vectors
+; CHECK-COUNT-5: call void @llvm.memset
+define void @not_filled_vectors(ptr %0, i8 %1) {
+  %v = alloca <2 x ptr>
+  %w = alloca <16 x i12>
+  %x = alloca <2 x i128>
+  %y = alloca <4 x i32>
+  %z = alloca <4 x i32>
+  call void @llvm.memset.p0.i64(ptr %v, i8 1, i64 16, i1 false)
+  call void @llvm.memset.p0.i64(ptr %w, i8 1, i64 24, i1 false)
+  call void @llvm.memset.p0.i64(ptr %x, i8 1, i64 32, i1 false)
+  call void @llvm.memset.p0.i64(ptr %y, i8 1, i64 8, i1 false)
+  call void @llvm.memset.p0.i64(ptr %z, i8 %1, i64 16, i1 false)
+  %a = load <2 x ptr>, ptr %v
+  store <2 x ptr> %a, ptr %0
+  %b = load <16 x i12>, ptr %w
+  store <16 x i12> %b, ptr %0
+  %c = load <2 x i128>, ptr %x
+  store <2 x i128> %c, ptr %0
+  %d = load <4 x i32>, ptr %y
+  store <4 x i32> %d, ptr %0
+  %e = load <4 x i32>, ptr %z
+  store <4 x i32> %e, ptr %0
+  ret void
+}
+
+; Between two elements, of another type, and an element that does not start at a
+; byte in the vector.
 ; CHECK-LABEL: @not_elements
-; CHECK-COUNT-4: = alloca
+; CHECK-COUNT-3: = alloca
 define void @not_elements(<8 x i16> %0, <2 x i31> %1, ptr %2) {
   %x = alloca <8 x i16>, align 8
   %y = alloca <8 x i16>, align 8
@@ -293,11 +352,6 @@ define void @not_elements(<8 x i16> %0, <2 x i31> %1, ptr %2) {
   store volatile i16 %e, ptr %2
   store volatile i8 %f, ptr %2
   store volatile i31 %g, ptr %2
-  %w = alloca <4 x i32>, align 8
-  call void @llvm.memset.p0.i64(ptr %w, i8 1, i64 16, i1 false)
-  store i32 5, ptr %w, align 8
-  %v = load <4 x i32>, ptr %w, align 8
-  store volatile <4 x i32> %v, ptr %2
   ret void
 }
 
