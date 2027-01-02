@@ -1382,3 +1382,31 @@ define void @forwarded_bits(ptr %p, i32 %0) {
   call void @use1(i1 %d)
   ret void
 }
+
+; The minimum is an arm of another select, or an operand of a phi.
+; CHECK-LABEL: @clamped_twice(
+; CHECK:         call void @use1(i1 false)
+; CHECK-NEXT:    [[A:%.*]] = icmp ugt i32 {{.*}}, 127
+; CHECK-NEXT:    call void @use1(i1 [[A]])
+; CHECK:         call void @use1(i1 true)
+; CHECK-NEXT:    ret void
+define void @clamped_twice(i32 %0, i1 %1) {
+entry:
+  %c = icmp ult i32 %0, 128
+  %m = select i1 %c, i32 %0, i32 128
+  %n = select i1 %1, i32 1, i32 %m
+  %a = icmp ugt i32 %n, 128
+  call void @use1(i1 %a)
+  %b = icmp ugt i32 %n, 127
+  call void @use1(i1 %b)
+  br i1 %1, label %a1, label %b1
+a1:
+  br label %m1
+b1:
+  br label %m1
+m1:
+  %p = phi i32 [ %m, %a1 ], [ 1, %b1 ]
+  %d = icmp sgt i32 %p, -1
+  call void @use1(i1 %d)
+  ret void
+}

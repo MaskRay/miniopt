@@ -294,7 +294,18 @@ class GVN : Pass {
   // The last fact about a value, or ~0.
   Vec<uint32_t, OpId> facts_of;
   bool isKnown(const Func &f, OpId v) const;
+  // A comparison with the constant `c`, and the values for which it is true and false.
+  struct Comparison {
+    Pred pred;
+    uint64_t c;
+    unsigned bits;
+    ValueRange is_true, is_false;
+    Comparison(Pred p, uint64_t c, unsigned bits)
+        : pred(p), c(c), bits(bits), is_true(p, c, bits), is_false(invertPred(p), c, bits) {}
+  };
   int decide(OpId x, const ValueRange &is_true, const ValueRange &is_false, uint32_t block) const;
+  int decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, unsigned depth = 2) const;
+  int decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds) const;
   OpId decide(Func &f, OpId op, uint32_t block);
   void addEntries(const Func &f);
   OpId conditionOf(Func &f, OpId op, uint32_t block);

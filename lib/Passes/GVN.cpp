@@ -270,46 +270,50 @@ bool GVN::isKnown(const Func &f, OpId v) const {
   return f[v].opc == Opcode::ConstInt || (f[v].opc == Opcode::ConstNull && m.types[f[v].type].kind == TypeKind::Ptr);
 }
 
+// Whether `cmp` is true (1), false (0), or not decided (-1) for `v` at the end of `block`. Looks through up to `depth`
+// nested selects.
+int GVN::decide(const Func &f, const Comparison &cmp, OpId v, uint32_t block, unsigned depth) const {
+  if (isKnown(f, v))
+    return evaluate(cmp.pred, f.constBits(v), cmp.c, cmp.bits);
+  if (isConstant(f[v].opc))
+    return -1;
+  const int result = decide(v, cmp.is_true, cmp.is_false, block);
+  if (result >= 0 || f[v].opc != Opcode::Select || !depth)
+    return result;
+  // select (ult v, 64), v, 64 is at most 64.
+  int arms[2];
+  for (uint32_t i = 0; i != 2; ++i) {
+    const OpId arm = f.operand(v, i + 1);
+    arms[i] = decideIf(f, cmp, arm, f.operand(v, 0), !i);
+    if (arms[i] < 0)
+      arms[i] = decide(f, cmp, arm, block, depth - 1);
+  }
+  return arms[0] == arms[1] ? arms[0] : -1;
+}
+
+// The same if `cond`, which may be a comparison of `v`, is `holds`.
+int GVN::decideIf(const Func &f, const Comparison &cmp, OpId v, OpId cond, bool holds) const {
+  if (f[cond].opc != Opcode::ICmp || f.operand(cond, 0) != v || !isKnown(f, f.operand(cond, 1)))
+    return -1;
+  const Pred p = getPred(f[cond]);
+  return compare({holds ? p : invertPred(p), f.constBits(f.operand(cond, 1)), cmp.bits}, cmp.is_true, cmp.is_false);
+}
+
 // The result of ICmp `op` that follows from the branches above, or None.
 OpId GVN::decide(Func &f, OpId op, uint32_t block) {
   OpId x = f.operand(op, 0), c = f.operand(op, 1);
   if (isConstant(f[x].opc) || !isKnown(f, c))
     return OpId::None;
-  unsigned bits = m.types[f[x].type].bits;
-  Pred p = getPred(f[op]);
-  ValueRange is_true(p, f.constBits(c), bits), is_false(invertPred(p), f.constBits(c), bits);
-  int result = decide(x, is_true, is_false, block);
-  // Uses that `cond`, which may be a comparison of `v`, is `holds`.
-  auto decide_if = [&](OpId cond, bool holds, OpId v) {
-    if (f[cond].opc != Opcode::ICmp || f.operand(cond, 0) != v || !isKnown(f, f.operand(cond, 1)))
-      return -1;
-    const Pred q = getPred(f[cond]);
-    return compare({holds ? q : invertPred(q), f.constBits(f.operand(cond, 1)), bits}, is_true, is_false);
-  };
-  if (result < 0 && f[x].opc == Opcode::Select) {
-    // select (ult v, 64), v, 64 is at most 64.
-    int arms[2];
-    for (uint32_t i = 0; i != 2; ++i) {
-      const OpId v = f.operand(x, i + 1);
-      arms[i] = isKnown(f, v) ? evaluate(p, f.constBits(v), f.constBits(c), bits) : decide_if(f.operand(x, 0), !i, v);
-    }
-    if (arms[0] == arms[1])
-      result = arms[0];
-  }
+  const Comparison cmp(getPred(f[op]), f.constBits(c), m.types[f[x].type].bits);
+  int result = decide(f, cmp, x, block);
   if (result < 0 && f[x].opc == Opcode::Phi && f[x].numOperands() <= 8) {
     // Each operand on its edge.
     BlockId b = f[x].block;
     for (uint32_t i = 0; i != f[x].numOperands(); ++i) {
       OpId v = f.operand(x, i), t = f.last(f.preds(b)[i]);
-      int r = -1;
-      if (isKnown(f, v))
-        r = evaluate(p, f.constBits(v), f.constBits(c), bits);
-      else if (!isConstant(f[v].opc)) {
-        r = decide(v, is_true, is_false, dt.number[f[t].block]);
-        BlockRange succs = f.succs(f[t].block);
-        if (r < 0 && f[t].opc == Opcode::CondBr && succs[0] != succs[1])
-          r = decide_if(f.operand(t, 0), succs[0] == b, v);
-      }
+      int r = decide(f, cmp, v, dt.number[f[t].block]);
+      if (BlockRange succs = f.succs(f[t].block); r < 0 && f[t].opc == Opcode::CondBr && succs[0] != succs[1])
+        r = decideIf(f, cmp, v, f.operand(t, 0), succs[0] == b);
       if (r < 0 || (result >= 0 && r != result))
         return OpId::None;
       result = r;
