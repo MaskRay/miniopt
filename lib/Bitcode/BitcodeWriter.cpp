@@ -451,9 +451,6 @@ void BitcodeExporter::addOperand(OpId op) {
     value = first_constant + addConstant(type, Aggregate, f);
     break;
   }
-  case Opcode::ConstUndef:
-    value = add(Undef, {});
-    break;
   case Opcode::ConstPoison:
     value = add(Poison, {});
     break;

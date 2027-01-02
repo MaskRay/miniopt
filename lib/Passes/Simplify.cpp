@@ -768,7 +768,7 @@ OpId Simplifier::simplifyCall(OpId op) {
   return getInt(f[op].type, 0);
 }
 
-// Returns whether `v` is known to be neither undef nor poison.
+// Returns whether `v` is known not to be poison.
 static bool isNeverPoison(const Func &f, const ModuleInfo &m, OpId v, unsigned depth = 0) {
   const Op &def = f[v];
   if (isConstant(def.opc))
@@ -831,8 +831,8 @@ OpId simplify(Func &f, const ModuleInfo &m, OpId op) {
     const OpId v = f.operand(op, 0);
     if (isNeverPoison(f, m, v))
       return v;
-    // freeze undef => 0, freeze poison => 0
-    if (f[v].opc == Opcode::ConstUndef || f[v].opc == Opcode::ConstPoison) {
+    // freeze poison => 0
+    if (f[v].opc == Opcode::ConstPoison) {
       const TypeKind kind = m.types[f[v].type].kind;
       if (kind == TypeKind::Int || kind == TypeKind::Float)
         return f.getConst(kind == TypeKind::Int ? Opcode::ConstInt : Opcode::ConstFP, f[v].type, 0);
