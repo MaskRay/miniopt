@@ -10,24 +10,127 @@ static bool isBranch(const Func &f, BlockId b) {
   return f[op].opc == Opcode::Br && !f.attachments[op].meta;
 }
 
-// Adds the entry of `dest` to which successor `succ` of `b` leads to `ways`. Returns false if it leads elsewhere.
-bool SwitchToLookup::findWay(const Func &f, BlockId b, uint32_t succ) {
-  const BlockId s = f.succs(b)[succ];
-  if (s == dest)
-    ways.push(temp, f.predIndex(b, succ));
-  else if (isBranch(f, s) && f.succs(s)[0] == dest)
-    ways.push(temp, f.predIndex(s, 0));
-  else
+// Returns the operand number of the constant if `cond` is x == constant or x != constant.
+static bool isTest(const Func &f, OpId cond, OpId x) {
+  return f[cond].opc == Opcode::ICmp && isEquality(getPred(f[cond])) && f[f.operand(cond, 1)].opc == Opcode::ConstInt &&
+         (x == OpId::None || f.operand(cond, 0) == x);
+}
+
+// Returns the entry of `dest` to which the edge leads, directly or over an empty block, or none.
+uint32_t SwitchToLookup::findWay(const Func &f, Edge e) const {
+  const BlockId s = f.succs(e.block)[e.index];
+  return s == dest ? f.predIndex(e.block, e.index) : isBranch(f, s) && f.succs(s)[0] == dest ? f.predIndex(s, 0) : none;
+}
+
+// Adds a case unless an earlier one has the same constant. Returns false if `e` does not lead to `dest`.
+bool SwitchToLookup::addCase(const Func &f, OpId constant, Edge e) {
+  if (dest == BlockId::None) {
+    dest = f.succs(e.block)[e.index];
+    if (isBranch(f, dest))
+      dest = f.succs(dest)[0];
+    if (dest == e.block || f[f.first(dest)].opc != Opcode::Phi)
+      return false;
+  }
+  const uint32_t way = findWay(f, e);
+  const uint64_t c = f.constBits(constant);
+  if (way != none && std::ranges::find(cases, c, &Case::constant) == cases.end())
+    cases.push(temp, {c, way});
+  return way != none;
+}
+
+// Finds the cases of a switch, or of a chain of blocks that compare `x` with constants. `other` is the edge for the
+// other values of `x`.
+bool SwitchToLookup::findCases(const Func &f, BlockId b) {
+  const OpId t = f.last(b);
+  chain.clear();
+  cases.clear();
+  dest = BlockId::None;
+  if (f[t].opc == Opcode::Switch) {
+    x = f.operand(t, 0);
+    other = {b, 0};
+    chain.push(temp, b);
+    for (uint32_t i = 1; i != f.numSuccs(b); ++i)
+      if (!addCase(f, f.operand(t, i), {b, i}))
+        return false;
+    return true;
+  }
+  x = OpId::None;
+  auto find_test = [&](BlockId c) {
+    const OpId t = f.last(c);
+    return f[t].opc == Opcode::CondBr && !f[t].extra && !f.attachments[t].meta && isTest(f, f.operand(t, 0), x);
+  };
+  auto has_only_test = [&](BlockId c) {
+    const OpId t = f.last(c), cond = f.operand(t, 0);
+    return f.numPreds(c) == 1 && f.first(c) == cond && f.next(cond) == t && f.hasOneUse(cond);
+  };
+  auto edge_of = [&](BlockId c, bool is_equal) {
+    return Edge{c, (getPred(f[f.operand(f.last(c), 0)]) == Pred::EQ) != is_equal};
+  };
+  for (BlockId c = b; find_test(c) && !contains(chain, c) && (c == b || has_only_test(c));
+       c = f.succs(c)[other.index]) {
+    const OpId cond = f.operand(f.last(c), 0);
+    if (!addCase(f, f.operand(cond, 1), edge_of(c, true)))
+      break;
+    x = f.operand(cond, 0);
+    other = edge_of(c, false);
+    chain.push(temp, c);
+  }
+  if (chain.empty())
     return false;
-  return true;
+  // The chain may begin before `b`.
+  return !(has_only_test(b) && find_test(f.preds(b)[0]) && findWay(f, edge_of(f.preds(b)[0], true)) != none);
+}
+
+// Finds the entry of `dest` for `other`, also over a block that only computes values for the phis, or returns none.
+// Selects there can have more cases.
+uint32_t SwitchToLookup::findDefault(const Func &f) {
+  uint32_t way = findWay(f, other);
+  if (way == none) {
+    const BlockId s = f.succs(other.block)[other.index];
+    const OpId t = f.last(s);
+    if (f.numPreds(s) != 1 || f[t].opc != Opcode::Br || f.attachments[t].meta || f.succs(s)[0] != dest)
+      return none;
+    way = f.predIndex(s, 0);
+    for (OpId op : f.ops(s)) {
+      if (op == t)
+        break;
+      if (!isRemovable(m, f[op]))
+        return none;
+      for (UseRef u : f.uses(op))
+        if (f[u.user].opc == Opcode::Phi ? f[u.user].block != dest || u.n != way : f[u.user].block != s)
+          return none;
+    }
+  }
+  for (OpId phi : f.phis(dest))
+    for (OpId v = f.operand(phi, way); f[v].opc == Opcode::Select && isTest(f, f.operand(v, 0), x);) {
+      const OpId cond = f.operand(v, 0);
+      const uint64_t c = f.constBits(f.operand(cond, 1));
+      if (std::ranges::find(cases, c, &Case::constant) == cases.end())
+        cases.push(temp, {c, way});
+      v = f.operand(v, getPred(f[cond]) == Pred::EQ ? 2 : 1);
+    }
+  return way;
+}
+
+// Returns the value of `phi` for a case, or for the other values if `c` is null.
+OpId SwitchToLookup::valueOf(const Func &f, OpId phi, const Case *c) const {
+  OpId v = f.operand(phi, c ? c->way : default_way);
+  while (f[v].opc == Opcode::Select && isTest(f, f.operand(v, 0), x)) {
+    const OpId cond = f.operand(v, 0);
+    const bool is_equal = c && c->constant == f.constBits(f.operand(cond, 1));
+    v = f.operand(v, (getPred(f[cond]) == Pred::EQ) == is_equal ? 1 : 2);
+  }
+  return v;
 }
 
 // Adds the cheapest lookup for `phi`. Returns false if its values are not constants.
-bool SwitchToLookup::findLookup(const Func &f, OpId phi, uint32_t size, bool has_default) {
+bool SwitchToLookup::findLookup(const Func &f, OpId phi, uint32_t size) {
   const TypeInfo &t = m.types[f[phi].type];
-  Lookup x{phi, Same, f.operand(phi, ways[1]), 0, 0, 0, 0, false};
-  if (std::ranges::all_of(ways.slice(!has_default, ways.size() - !has_default),
-                          [&](uint32_t i) { return f.operand(phi, i) == x.value; })) {
+  Lookup x{phi, Same, valueOf(f, phi, &cases[0]), 0, 0, 0, 0, false};
+  const bool has_default = default_way != none;
+  const OpId default_value = has_default ? valueOf(f, phi, nullptr) : x.value;
+  if (default_value == x.value &&
+      std::ranges::all_of(cases, [&](const Case &c) { return valueOf(f, phi, &c) == x.value; })) {
     lookups.push(temp, x);
     return true;
   }
@@ -38,13 +141,12 @@ bool SwitchToLookup::findLookup(const Func &f, OpId phi, uint32_t size, bool has
   values.assign(temp, size, 0);
   is_known.assign(temp, size, has_default);
   if (has_default) {
-    const OpId v = f.operand(phi, ways[0]);
-    if (f[v].opc != opc)
+    if (f[default_value].opc != opc)
       return false;
-    values.assign(temp, size, f.constBits(v));
+    values.assign(temp, size, f.constBits(default_value));
   }
-  for (uint32_t i = 1; i != ways.size(); ++i) {
-    const OpId v = f.operand(phi, ways[i]);
+  for (uint32_t i = 0; i != cases.size(); ++i) {
+    const OpId v = valueOf(f, phi, &cases[i]);
     if (f[v].opc != opc)
       return false;
     values[indices[i]] = f.constBits(v);
@@ -160,54 +262,39 @@ OpId SwitchToLookup::emit(Func &f, OpId before, const Lookup &x, OpId index) {
 }
 
 // Fills lookups for `last` + 1 indices, those in `offsets` shifted right by `shift`.
-bool SwitchToLookup::findLookups(const Func &f, uint64_t last, unsigned shift, bool has_default, bool is_unreachable) {
-  const uint32_t num_cases = ways.size() - 1, size = last + 1;
+bool SwitchToLookup::findLookups(const Func &f, uint64_t last, unsigned shift, bool is_unreachable) {
+  const uint32_t size = last + 1;
   // Other numbers than those of the cases lead elsewhere.
-  if (last >= max_size || (size != num_cases && !has_default && !is_unreachable))
+  if (last >= max_size || (size != cases.size() && default_way == none && !is_unreachable))
     return false;
   indices.clear();
-  for (uint64_t x : offsets)
-    indices.push(temp, x >> shift);
+  for (uint64_t offset : offsets)
+    indices.push(temp, offset >> shift);
   const uint32_t min_density = m.functions[f.index].optimizes_size ? 40 : 10;
-  const bool is_dense = uint64_t(num_cases) * 100 >= uint64_t(size) * min_density;
+  const bool is_dense = uint64_t(cases.size()) * 100 >= uint64_t(size) * min_density;
   lookups.clear();
   for (OpId phi : f.phis(dest))
-    if (!findLookup(f, phi, size, has_default) || (lookups.back().form == Array && !is_dense))
+    if (!findLookup(f, phi, size) || (lookups.back().form == Array && !is_dense))
       return false;
   return true;
 }
 
-bool SwitchToLookup::visit(Func &f, BlockId b) {
+// Replaces the branches of `chain`. Uses default_way for the values of x that are between the cases.
+bool SwitchToLookup::replace(Func &f) {
+  const BlockId b = chain[0], other_block = f.succs(other.block)[other.index];
   const OpId t = f.last(b);
-  const uint32_t num_cases = f.numSuccs(b) - 1;
-  if (f[t].opc != Opcode::Switch || num_cases < min_cases)
-    return false;
-  const OpId x = f.operand(t, 0);
   const TypeId type = f[x].type;
   const unsigned bits = m.types[type].bits;
-  if (m.types[type].kind != TypeKind::Int)
+  const bool has_default = default_way != none, is_unreachable = f[f.first(other_block)].opc == Opcode::Unreachable;
+  if (cases.size() < min_cases)
     return false;
-
-  dest = f.succs(b)[1];
-  if (isBranch(f, dest))
-    dest = f.succs(dest)[0];
-  if (dest == b || f[f.first(dest)].opc != Opcode::Phi)
-    return false;
-  ways.clear();
-  const BlockId other = f.succs(b)[0];
-  const bool has_default = findWay(f, b, 0), is_unreachable = f[f.first(other)].opc == Opcode::Unreachable;
-  if (!has_default)
-    ways.push(temp, 0);
-  for (uint32_t i = 1; i <= num_cases; ++i)
-    if (!findWay(f, b, i))
-      return false;
 
   // index = (x - base) >> shift. The numbers are in a circle: start behind the larger of two gaps.
   uint64_t min[2] = {~0ull, ~0ull}, max[2] = {};
   const uint64_t sign = 1ull << (bits - 1), mask = lowBits(bits);
-  for (uint32_t i = 1; i <= num_cases; ++i)
+  for (const Case &k : cases)
     for (uint64_t is_signed : {0, 1}) {
-      const uint64_t c = f.constBits(f.operand(t, i)) ^ (is_signed ? sign : 0);
+      const uint64_t c = k.constant ^ (is_signed ? sign : 0);
       min[is_signed] = std::min(min[is_signed], c);
       max[is_signed] = std::max(max[is_signed], c);
     }
@@ -218,10 +305,10 @@ bool SwitchToLookup::visit(Func &f, BlockId b) {
   if (const uint64_t possible = possibleBits(f, m, x);
       has_default && !base && possible > range && possible / 2 <= range)
     range = possible;
-  offsets.assign(temp, 1, 0);
+  offsets.clear();
   uint64_t used_bits = 0;
-  for (uint32_t i = 1; i <= num_cases; ++i) {
-    offsets.push(temp, (f.constBits(f.operand(t, i)) - base) & mask);
+  for (const Case &k : cases) {
+    offsets.push(temp, (k.constant - base) & mask);
     used_bits |= offsets.back();
   }
   // Without a shift the values between the cases get the default from the array, and need no branch that is hard to
@@ -229,7 +316,7 @@ bool SwitchToLookup::visit(Func &f, BlockId b) {
   const unsigned max_shift = std::countr_zero(used_bits);
   unsigned shift = is_unreachable ? max_shift : 0;
   uint64_t last;
-  while (!findLookups(f, last = range >> shift, shift, has_default, is_unreachable)) {
+  while (!findLookups(f, last = range >> shift, shift, is_unreachable)) {
     if (shift == max_shift)
       return false;
     shift = max_shift;
@@ -251,43 +338,50 @@ bool SwitchToLookup::visit(Func &f, BlockId b) {
     index = has_all ? low : f.insert(t, Opcode::Or, type, 0, {low, insert(Opcode::Shl, index, bits - shift)});
   }
 
+  // What the new code skips: blocks between the chain and `dest`.
   Vec<BlockId> skipped;
-  for (BlockId s : f.succs(b))
-    if (s != dest && !contains(skipped, s) && (s != other || has_all || has_default))
-      skipped.push(temp, s);
-  for (BlockId s : skipped)
-    if (isBranch(f, s))
-      f.forgetRecords(s, dest, /*is_erased=*/false);
+  for (BlockId c : chain)
+    for (BlockId s : f.succs(c))
+      if (s != dest && !contains(skipped, s) && !contains(chain, s) && (s != other_block || has_all || has_default))
+        skipped.push(temp, s);
+  for (const Vec<BlockId> *list : {&chain, &skipped})
+    for (BlockId s : *list)
+      if (s != b && f[f.last(s)].opc != Opcode::Unreachable)
+        f.forgetRecords(s, dest, /*is_erased=*/false);
 
-  const BlockId block = f.addBlock();
   const uint32_t loc = f.attachments[t].loc;
+  const BlockId block = f.addBlock();
   const OpId br = f.appendBr(block, loc, dest);
-  f.addPred(dest, {block, 0}, ways[1]);
+  f.addPred(dest, {block, 0}, cases[0].way);
   const uint32_t entry = f.numPreds(dest) - 1;
   const TypeId int64_type = m.getIntType(64);
   const OpId wide = bits == 64 ? index : f.insert(br, Opcode::ZExt, int64_type, 0, {index});
-  for (const Lookup &l : lookups)
+  for (const Lookup &l : lookups) {
+    if (has_default)
+      f.setOperand(l.phi, default_way, valueOf(f, l.phi, nullptr));
     f.setOperand(l.phi, entry, emit(f, br, l, wide));
+  }
 
-  if (has_all) {
-    f.keepSuccs(b, {});
-    eraseWithOperands(f, m, t);
-    f.appendBr(b, loc, block);
-    f.setPreds(block, {{b, 0}});
-    f.mergeSuccessor(b);
-  } else {
+  BlockId next = block;
+  if (!has_all) {
     const OpId cond = f.insert(t, Opcode::ICmp, m.getIntType(1), predFlags(Pred::ULT), {index, getInt(f, type, size)});
-    const uint32_t kept = 0;
-    f.keepSuccs(b, {&kept, 1});
-    const uint32_t i = f.predIndex(b, 0);
-    eraseWithOperands(f, m, t);
     const OpId branch = f.create(Opcode::CondBr, f.void_type, 0, {&cond, 1});
     f.attachments[branch].loc = loc;
-    f.append(b, branch);
-    f.setSuccs(b, {block, other});
-    f.setPreds(block, {{b, 0}});
-    f.setPred(other, i, {b, 1});
+    next = f.addBlock();
+    f.append(next, branch);
+    f.setSuccs(next, {block, other_block});
+    f.setPreds(block, {{next, 0}});
+    f.addPred(other_block, {next, 1}, f.predIndex(other.block, other.index));
   }
+  for (BlockId c : chain)
+    f.keepSuccs(c, {});
+  for (BlockId c : chain)
+    if (c != b)
+      f.eraseBlock(c);
+  eraseWithOperands(f, m, t);
+  f.appendBr(b, loc, next);
+  f.setPreds(next, {{b, 0}});
+  f.mergeSuccessor(b);
   for (BlockId s : skipped)
     if (!f.numPreds(s)) {
       f.keepSuccs(s, {});
@@ -295,6 +389,20 @@ bool SwitchToLookup::visit(Func &f, BlockId b) {
     }
   ++stats.lookups;
   return true;
+}
+
+bool SwitchToLookup::visit(Func &f, BlockId b) {
+  if (!findCases(f, b) || m.types[f[x].type].kind != TypeKind::Int)
+    return false;
+  const uint32_t num_cases = cases.size();
+  default_way = findDefault(f);
+  if (default_way != none) {
+    if (replace(f))
+      return true;
+    cases.shrink(num_cases);
+    default_way = none;
+  }
+  return replace(f);
 }
 
 bool SwitchToLookup::run(Func &f) {

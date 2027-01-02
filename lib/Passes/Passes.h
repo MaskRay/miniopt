@@ -534,8 +534,14 @@ public:
 
 // Replaces a switch that only selects constants by arithmetic or a load:
 // switch (x) { case 7: return 0; case 11: return 1; ... } => x - 7 < size ? table[x - 7] : default
+// Also replaces a chain of branches on x == constant, which may end with selects.
 class SwitchToLookup : Pass {
-  static constexpr uint32_t min_cases = 3, max_size = 4096;
+  static constexpr uint32_t min_cases = 3, max_size = 4096, none = ~0u;
+  // `way`: the entry of the phis of `dest`.
+  struct Case {
+    uint64_t constant;
+    uint32_t way;
+  };
   enum Form { Same, Linear, Bits, Array };
   // How the value of a phi depends on the index.
   struct Lookup {
@@ -551,20 +557,32 @@ class SwitchToLookup : Pass {
     bool is_signed;
   };
 
-  // The successor to which all cases lead, directly or over an empty block, and by case the entry of its phis.
+  OpId x;
+  // The block with the switch, or those with the branches.
+  Vec<BlockId> chain;
+  Vec<Case> cases;
+  // The edge that the values of `x` without a case take.
+  Edge other;
+  // The block to which all cases lead.
   BlockId dest;
-  Vec<uint32_t> ways;
+  // The entry of `dest` for `other`, or none if the values of `x` between the cases cannot use the lookup.
+  uint32_t default_way;
   // By case: how much its constant is greater than the base, and the index.
   Vec<uint64_t> offsets, indices;
-  // By index. The value is not known if no case has the index and the switch has no default.
+  // By index. The value is not known if no case has the index and there is no default.
   Vec<uint64_t> values;
   Vec<bool> is_known;
   Vec<Lookup> lookups;
 
-  bool findWay(const Func &f, BlockId b, uint32_t succ);
-  bool findLookup(const Func &f, OpId phi, uint32_t size, bool has_default);
-  bool findLookups(const Func &f, uint64_t last, unsigned shift, bool has_default, bool is_unreachable);
+  uint32_t findWay(const Func &f, Edge e) const;
+  bool addCase(const Func &f, OpId constant, Edge e);
+  bool findCases(const Func &f, BlockId b);
+  uint32_t findDefault(const Func &f);
+  OpId valueOf(const Func &f, OpId phi, const Case *c) const;
+  bool findLookup(const Func &f, OpId phi, uint32_t size);
+  bool findLookups(const Func &f, uint64_t last, unsigned shift, bool is_unreachable);
   OpId emit(Func &f, OpId before, const Lookup &x, OpId index);
+  bool replace(Func &f);
   bool visit(Func &f, BlockId b);
 
 public:

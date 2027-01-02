@@ -307,3 +307,116 @@ e:
   %r = phi i32 [ 0, %1 ], [ 9, %a ], [ 3, %b ], [ 12, %c ]
   ret i32 %r
 }
+
+; A chain of branches on %0 == constant. The first test with 11 decides, and selects in the last block have more cases.
+; CHECK-LABEL: @chain(
+; CHECK-NEXT:    [[I:%.*]] = add i32 %0, -7
+; CHECK-NEXT:    [[C:%.*]] = icmp ult i32 [[I]], 13
+; CHECK-NEXT:    br i1 [[C]], label %[[L:.*]], label %[[T:.*]]
+; CHECK:       [[T]]:
+; CHECK-NEXT:    br label %[[E:.*]]
+; CHECK:       [[E]]:
+; CHECK-NEXT:    phi i32 [ [[W:%.*]], %[[L]] ], [ 255, %[[T]] ]
+; CHECK:         getelementptr inbounds nuw i8, ptr @0,
+; CHECK-NEXT:    [[V:%.*]] = load i8
+; CHECK-NEXT:    [[W]] = zext i8 [[V]] to i32
+define i32 @chain(i32 %0) {
+  %a = icmp eq i32 %0, 7
+  br i1 %a, label %e, label %b1
+b1:
+  %b = icmp ne i32 %0, 11
+  br i1 %b, label %b2, label %e
+b2:
+  %c = icmp eq i32 %0, 11
+  br i1 %c, label %e, label %b3
+b3:
+  %d = icmp eq i32 %0, 13
+  br i1 %d, label %e, label %b4
+b4:
+  %t1 = icmp eq i32 %0, 17
+  %t2 = icmp ne i32 %0, 19
+  %t3 = icmp eq i32 %0, 13
+  %s3 = select i1 %t3, i32 77, i32 255
+  %s2 = select i1 %t2, i32 %s3, i32 4
+  %s1 = select i1 %t1, i32 3, i32 %s2
+  br label %e
+e:
+  %p = phi i32 [ 0, %1 ], [ 1, %b1 ], [ 99, %b2 ], [ 2, %b3 ], [ %s1, %b4 ]
+  ret i32 %p
+}
+
+; The last block has an effect, so only numbers with a branch use the lookup.
+; CHECK-LABEL: @chain_and_call(
+; CHECK-NEXT:    [[C:%.*]] = icmp ult i32 %0, 3
+; CHECK-NEXT:    br i1 [[C]], label %{{.*}}, label %[[T:.*]]
+; CHECK:       [[T]]:
+; CHECK-NEXT:    call void @g()
+; CHECK-NEXT:    icmp eq i32 %0, 3
+define i32 @chain_and_call(i32 %0) {
+  %a = icmp eq i32 %0, 0
+  br i1 %a, label %e, label %b1
+b1:
+  %b = icmp eq i32 %0, 1
+  br i1 %b, label %e, label %b2
+b2:
+  %c = icmp eq i32 %0, 2
+  br i1 %c, label %e, label %b3
+b3:
+  call void @g()
+  %d = icmp eq i32 %0, 3
+  %s = select i1 %d, i32 8, i32 255
+  br label %e
+e:
+  %p = phi i32 [ 20, %1 ], [ 1, %b1 ], [ 9, %b2 ], [ %s, %b3 ]
+  ret i32 %p
+}
+
+; Another variable, a value that is used elsewhere, an op in the chain, and known probabilities.
+; CHECK-LABEL: @not_chains(
+; CHECK-COUNT-10: icmp eq i32
+define i32 @not_chains(i32 %0, i32 %1, ptr %2) {
+  %a = icmp eq i32 %0, 0
+  br i1 %a, label %e, label %b1
+b1:
+  %b = icmp eq i32 %0, 1
+  br i1 %b, label %e, label %b2
+b2:
+  %c = icmp eq i32 %1, 2
+  br i1 %c, label %e, label %b3
+b3:
+  %d = icmp eq i32 %1, 3
+  br i1 %d, label %e, label %b4
+b4:
+  br label %e
+e:
+  %p = phi i32 [ 20, %3 ], [ 1, %b1 ], [ 9, %b2 ], [ 5, %b3 ], [ 7, %b4 ]
+  %a1 = icmp eq i32 %0, 0
+  br i1 %a1, label %e1, label %c1
+c1:
+  %b1x = icmp eq i32 %0, 1
+  store volatile i1 %b1x, ptr %2
+  br i1 %b1x, label %e1, label %c2
+c2:
+  %c1x = icmp eq i32 %0, 2
+  br i1 %c1x, label %e1, label %c3
+c3:
+  br label %e1
+e1:
+  %p1 = phi i32 [ 20, %e ], [ 1, %c1 ], [ 9, %c2 ], [ 5, %c3 ]
+  %a2 = icmp eq i32 %0, 0
+  br i1 %a2, label %e2, label %d1, !prof !0
+d1:
+  %b2x = icmp eq i32 %0, 1
+  br i1 %b2x, label %e2, label %d2, !prof !0
+d2:
+  %c2x = icmp eq i32 %0, 2
+  br i1 %c2x, label %e2, label %d3, !prof !0
+d3:
+  br label %e2
+e2:
+  %p2 = phi i32 [ 20, %e1 ], [ 1, %d1 ], [ 9, %d2 ], [ 5, %d3 ]
+  %q = add i32 %p, %p1
+  %q1 = add i32 %q, %p2
+  ret i32 %q1
+}
+!0 = !{!"branch_weights", i32 1, i32 1000}
