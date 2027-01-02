@@ -1753,4 +1753,30 @@ define void @order_offsets(ptr %0) {
   ret void
 }
 
+; CHECK-LABEL: @uitofp
+; CHECK-NEXT:  %4 = lshr i64 %0, 1
+; CHECK-NEXT:  %5 = sitofp i64 %4 to double
+; CHECK-NEXT:  call void @usef(double %5)
+; CHECK-NEXT:  %6 = zext i32 %1 to i64
+; CHECK-NEXT:  %7 = sitofp i64 %6 to double
+; CHECK-NEXT:  call void @usef(double %7)
+; CHECK-NEXT:  %8 = uitofp i32 %1 to double
+; CHECK-NEXT:  call void @usef(double %8)
+; CHECK-NEXT:  %9 = lshr <2 x i64> %2, splat (i64 1)
+; CHECK-NEXT:  %10 = uitofp <2 x i64> %9 to <2 x double>
+; CHECK-NEXT:  ret <2 x double> %10
+define <2 x double> @uitofp(i64 %0, i32 %1, <2 x i64> %2) {
+  %a = lshr i64 %0, 1
+  %b = uitofp i64 %a to double
+  call void @usef(double %b)
+  %c = zext i32 %1 to i64
+  %d = uitofp i64 %c to double
+  call void @usef(double %d)
+  %e = uitofp i32 %1 to double
+  call void @usef(double %e)
+  %f = lshr <2 x i64> %2, splat (i64 1)
+  %g = uitofp <2 x i64> %f to <2 x double>
+  ret <2 x double> %g
+}
+
 ; CHECK: ![[SWAPPED]] = !{!"branch_weights", i32 1610612736, i32 536870912}

@@ -359,6 +359,8 @@ bool InstCombine::foldCast(Func &f, OpId op) {
   const Op def = f[op];
   OpId x = f.operand(op, 0);
   const Op inner = f[x];
+  if (def.opc == Opcode::UIToFP && isInt(inner.type) && isNonNegative(f, x))
+    return change(f, op, NonNegative, Opcode::SIToFP, def.flags & FMFMask, {x});
   if (!isInt(def.type) || !isInt(inner.type))
     return false;
   if (foldOpOfSelect(f, op))
