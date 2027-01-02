@@ -10,10 +10,9 @@ constexpr uint32_t none = ~0u;
 bool JumpThreading::mayBeKnown(const Func &f, BlockId b, OpId v) const {
   if (isConstant(f[v].opc))
     return true;
-  for (UseRef u : f.uses(v))
-    if (f[u.user].opc == Opcode::CondBr && f[u.user].block != b)
-      return true;
-  return false;
+  // No branch uses a copy of this round.
+  const Branches x = uint32_t(v) < branches.size() ? branches[v] : Branches();
+  return x.has_several || (x.block != BlockId::None && x.block != b);
 }
 
 // Returns the constant that stands for `v` at the end of `p` in a copy of the block of `v`, or `v`. repairUses() would
@@ -253,6 +252,13 @@ bool JumpThreading::run(Func &f) {
       for (BlockId s : f.succs(dt.rpo[i]))
         if (dt.number[s] <= i)
           is_header[s] = true;
+    branches.assign(temp, f.numOps(), {});
+    for (BlockId b : dt.rpo)
+      if (const OpId t = f.last(b); f[t].opc == Opcode::CondBr) {
+        Branches &x = branches[f.operand(t, 0)];
+        x.has_several = x.block != BlockId::None;
+        x.block = b;
+      }
     copies.assign(temp, f.numOps(), OpId::None);
     live_out_index.assign(temp, f.numOps(), none);
     threaded.clear();

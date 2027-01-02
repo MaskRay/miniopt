@@ -423,8 +423,16 @@ class JumpThreading : Pass {
     uint32_t first_block, num_blocks, first_value, num_live_outs;
   };
 
+  // The blocks that end with a CondBr on a value.
+  struct Branches {
+    BlockId block = BlockId::None;
+    bool has_several = false;
+  };
+
   SSARepair repair{dt, temp};
   Vec<bool, BlockId> is_header;
+  // At the start of the round. A search of the uses for each block would be quadratic.
+  Vec<Branches, OpId> branches;
   // Index in threaded if a block has copies since the dominator tree was computed, or none.
   Vec<uint32_t, BlockId> threaded_index;
   // Whether all predecessors of a block skip it since then.
